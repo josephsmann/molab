@@ -250,8 +250,32 @@ def _(M0, debt, gamma_pdf, lam, mo, money, np, plt):
 
 
 @app.cell
-def _(M0, N_AGENTS, debt, gini_hist, gini_theory, lam, mo, money, np):
+def _(
+    M0,
+    N_AGENTS,
+    debt,
+    gamma_pdf,
+    gini_hist,
+    gini_theory,
+    lam,
+    mo,
+    money,
+    np,
+):
     _temp = M0 + debt.value
+
+    # "No money" = at most 1% of the average starting money; "in debt" = below zero.
+    _broke_thr = 0.01 * M0
+    _n_broke = int((money <= _broke_thr).sum())
+    _n_debt = int((money < 0).sum())
+
+    def _mass(_a, _b, _k=20000):
+        # theoretical probability of the interval [a, b], midpoint rule on the density
+        _x = _a + (np.arange(_k) + 0.5) * (_b - _a) / _k
+        return float(gamma_pdf(_x, M0, lam.value, debt.value).sum() * (_b - _a) / _k)
+
+    _p_broke = _mass(-debt.value, _broke_thr)
+    _p_debt = _mass(-debt.value, 0.0) if debt.value > 0 else 0.0
     _cnt, _edges = np.histogram(money, bins=40)
     _cen = 0.5 * (_edges[1:] + _edges[:-1])
     _ok = _cnt >= 30
@@ -270,6 +294,9 @@ def _(M0, N_AGENTS, debt, gini_hist, gini_theory, lam, mo, money, np):
     - Temperature fitted from the log-slope: {_fit}
     - Gini now: {gini_hist[-1]:.3f}, equilibrium theory: {gini_theory(lam.value):.3f}
       (0.5 for the pure exponential)
+    - Agents with essentially no money (m ≤ {_broke_thr:.0f}, 1% of the average):
+      **{_n_broke} of {N_AGENTS}** ({_n_broke / N_AGENTS:.2%}), theory {_p_broke:.2%}
+    - Agents in debt (m < 0): **{_n_debt}** ({_n_debt / N_AGENTS:.1%}), theory {_p_debt:.1%}
     - Agents: {N_AGENTS}
     """)
 
