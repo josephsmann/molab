@@ -73,6 +73,44 @@ def _(mo):
 
 
 @app.cell
+def _(mo):
+    mo.md(r"""
+    ### Measuring inequality: the Gini coefficient
+
+    The plots below track inequality with the **Gini coefficient** $G$, which is 0 when
+    everyone has the same amount and approaches 1 when one agent holds everything.
+
+    **Definition:** half the mean absolute difference between two randomly chosen
+    agents, relative to the mean $\mu$:
+
+    $$G = \frac{1}{2 N^2 \mu} \sum_{i=1}^{N} \sum_{j=1}^{N} |m_i - m_j|$$
+
+    **Sorted form** (what the code uses): rank the agents so that
+    $m_{(1)} \le m_{(2)} \le \dots \le m_{(N)}$, then
+
+    $$G = \frac{2 \sum_{i=1}^{N} i \, m_{(i)}}{N \sum_{i=1}^{N} m_{(i)}} - \frac{N+1}{N}$$
+
+    **Lorenz-curve form:** if $L(p)$ is the share of total money held by the poorest
+    fraction $p$ of agents, then
+
+    $$G = 1 - 2\int_0^1 L(p)\,dp$$
+
+    which is twice the area between the Lorenz curve and the line of perfect equality.
+
+    **Equilibrium values** for the distributions above:
+
+    - Boltzmann-Gibbs (exponential): $G = \tfrac{1}{2}$, independent of $T$.
+    - Gamma with shape $n$: $G = \dfrac{\Gamma\!\left(n + \tfrac12\right)}{\sqrt{\pi}\,\Gamma(n+1)}$,
+      with $n = \frac{1+2\lambda}{1-\lambda}$. At $n=1$ this recovers $\tfrac12$, and it falls
+      as saving propensity $\lambda$ grows.
+
+    $G$ is scale-invariant, so it doesn't depend on $T$. The notebook computes it on
+    $m + m_d$ (money shifted so the floor is zero), because $G$ isn't meaningful for
+    negative holdings.
+    """)
+
+
+@app.cell
 def _(exp, lgamma, np, pi, sqrt):
     M0 = 100.0
     N_AGENTS = 5000
