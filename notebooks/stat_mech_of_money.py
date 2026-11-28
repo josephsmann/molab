@@ -1,0 +1,289 @@
+# /// script
+# requires-python = ">=3.10"
+# dependencies = [
+#     "marimo",
+#     "numpy",
+#     "matplotlib",
+# ]
+# ///
+
+import marimo
+
+__generated_with = "0.26.0"
+app = marimo.App(width="medium")
+
+
+@app.cell
+def _():
+    import marimo as mo
+    import numpy as np
+    import matplotlib.pyplot as plt
+    from math import lgamma, pi, sqrt, exp
+
+    return exp, lgamma, mo, np, pi, plt, sqrt
+
+
+@app.cell
+def _(mo):
+    mo.md(r"""
+    # Statistical mechanics of money
+
+    An interactive tour of the ideas in Drăgulescu & Yakovenko,
+    *Statistical Mechanics of Money* (EPJ B, 2000), and the follow-ups by
+    Chakraborti & Chakrabarti (saving propensity) and Yakovenko (debt, and the
+    power-law tail of high earners).
+
+    **The analogy:** agents are gas molecules, money is energy, and a trade is a
+    collision that moves money between two agents while the pair total stays fixed.
+
+    | Physics | Economy |
+    |---|---|
+    | molecule | agent |
+    | energy $\varepsilon$ | money $m$ |
+    | collision | pairwise trade |
+    | energy conservation | money conservation |
+    | temperature $T$ | average money per agent $\langle m \rangle$ |
+    """)
+
+
+@app.cell
+def _(mo):
+    mo.md(r"""
+    ## 1. The exchange model
+
+    Each sweep, agents are randomly paired. For a pair $(i, j)$ with a saving
+    propensity $\lambda$ (the fraction each agent holds back):
+
+    $$m_i' = \lambda m_i + \epsilon (1-\lambda)(m_i + m_j), \qquad
+      m_j' = \lambda m_j + (1-\epsilon)(1-\lambda)(m_i + m_j)$$
+
+    where $\epsilon \sim U(0,1)$. The pair total $m_i + m_j$ never changes.
+
+    **Predictions**
+
+    - $\lambda = 0$: Boltzmann-Gibbs, $P(m) = \frac{1}{T} e^{-m/T}$ with $T = \langle m \rangle$.
+    - $\lambda > 0$: a gamma distribution with shape $n = \frac{1+2\lambda}{1-\lambda}$,
+      which develops a peak away from zero.
+    - **Debt limit $m_d$:** agents may go down to $-m_d$. The exponential just shifts, so
+      $P(m) \propto e^{-(m+m_d)/T}$ for $m \ge -m_d$, with $T = \langle m \rangle + m_d$.
+      Debt acts like a negative-energy floor.
+
+    Start everyone with the same money and watch the system relax. Try $\lambda=0$ first.
+    """)
+
+
+@app.cell
+def _(exp, lgamma, np, pi, sqrt):
+    M0 = 100.0
+    N_AGENTS = 5000
+
+    def gini(v):
+        s = np.sort(v)
+        n = len(s)
+        return 2 * np.sum(np.arange(1, n + 1) * s) / (n * s.sum()) - (n + 1) / n
+
+    def shape_n(lam):
+        return (1 + 2 * lam) / (1 - lam)
+
+    def gini_theory(lam):
+        n = shape_n(lam)
+        return exp(lgamma(n + 0.5) - lgamma(n + 1)) / sqrt(pi)
+
+    def gamma_pdf(m, m0, lam, debt):
+        n = shape_n(lam)
+        temp = m0 + debt
+        x = np.asarray(m, dtype=float) + debt
+        out = np.zeros_like(x)
+        ok = x > 0
+        out[ok] = np.exp(
+            n * np.log(n / temp) + (n - 1) * np.log(x[ok]) - n * x[ok] / temp - lgamma(n)
+        )
+        return out
+
+    def simulate(n_agents, sweeps, m0, lam, debt, seed=1):
+        rng = np.random.default_rng(seed)
+        # shifted money x = m + debt >= 0 implements the debt floor m >= -debt
+        x = np.full(n_agents, m0 + debt, dtype=float)
+        half = n_agents // 2
+        hist = [gini(x)]
+        for _ in range(sweeps):
+            perm = rng.permutation(n_agents)
+            i, j = perm[:half], perm[half : 2 * half]
+            pot = x[i] + x[j]
+            eps = rng.random(half)
+            xi = lam * x[i] + eps * (1 - lam) * pot
+            xj = lam * x[j] + (1 - eps) * (1 - lam) * pot
+            x[i] = xi
+            x[j] = xj
+            hist.append(gini(x))
+        return x - debt, np.array(hist)
+
+    return M0, N_AGENTS, gamma_pdf, gini_theory, simulate
+
+
+@app.cell
+def _(mo):
+    lam = mo.ui.slider(0.0, 0.9, step=0.05, value=0.0, label="saving propensity λ")
+    debt = mo.ui.slider(0, 200, step=10, value=0, label="debt limit m_d")
+    sweeps = mo.ui.slider(1, 300, step=1, value=150, label="sweeps (trades per agent ≈ sweeps)")
+    mo.hstack([lam, debt, sweeps], justify="start", gap=2)
+    return debt, lam, sweeps
+
+
+@app.cell
+def _(M0, N_AGENTS, debt, lam, simulate, sweeps):
+    money, gini_hist = simulate(N_AGENTS, sweeps.value, M0, lam.value, debt.value)
+    return gini_hist, money
+
+
+@app.cell
+def _(M0, debt, gamma_pdf, gini_hist, gini_theory, lam, money, np, plt):
+    _grid = np.linspace(-debt.value, max(money.max() * 1.05, 1.0), 600)
+    _pdf = gamma_pdf(_grid, M0, lam.value, debt.value)
+    _h, _e = np.histogram(money, bins=60, density=True)
+    _c = 0.5 * (_e[1:] + _e[:-1])
+    _keep = _h > 0
+
+    fig, _ax = plt.subplots(1, 3, figsize=(14, 3.8))
+
+    _ax[0].hist(money, bins=60, density=True, alpha=0.5, label="simulation")
+    _ax[0].plot(_grid, _pdf, "r", lw=2, label="theory")
+    _ax[0].set_xlabel("money m")
+    _ax[0].set_ylabel("P(m)")
+    _ax[0].set_title("Distribution of money")
+    _ax[0].legend()
+
+    _ax[1].semilogy(_c[_keep], _h[_keep], "o", ms=3, label="simulation")
+    _ax[1].semilogy(_grid[_pdf > 0], _pdf[_pdf > 0], "r", lw=2, label="theory")
+    _ax[1].set_xlabel("money m")
+    _ax[1].set_title("Log scale: straight line = Boltzmann-Gibbs")
+    _ax[1].legend()
+
+    _ax[2].plot(gini_hist, label="simulation")
+    _ax[2].axhline(gini_theory(lam.value), color="r", ls="--", label="equilibrium")
+    _ax[2].set_xlabel("sweep")
+    _ax[2].set_ylabel("Gini (of m + m_d)")
+    _ax[2].set_title("Relaxation from equal wealth")
+    _ax[2].legend()
+
+    fig.tight_layout()
+    fig
+
+
+@app.cell
+def _(M0, N_AGENTS, debt, gini_hist, gini_theory, lam, mo, money, np):
+    _temp = M0 + debt.value
+    _cnt, _edges = np.histogram(money, bins=40)
+    _cen = 0.5 * (_edges[1:] + _edges[:-1])
+    _ok = _cnt >= 30
+    if lam.value == 0 and _ok.sum() > 3:
+        _slope = np.polyfit(_cen[_ok], np.log(_cnt[_ok]), 1)[0]
+        _fit = f"{-1 / _slope:.1f}"
+    else:
+        _fit = "n/a (not exponential when λ > 0)"
+
+    mo.md(f"""
+    **Checks**
+
+    - Money per agent: {money.mean():.2f} (started at {M0:.0f}, conserved)
+    - Smallest holding: {money.min():.1f} (floor is {-debt.value})
+    - Effective temperature, theory $T = \\langle m \\rangle + m_d$: {_temp:.1f}
+    - Temperature fitted from the log-slope: {_fit}
+    - Gini now: {gini_hist[-1]:.3f}, equilibrium theory: {gini_theory(lam.value):.3f}
+      (0.5 for the pure exponential)
+    - Agents: {N_AGENTS}
+    """)
+
+
+@app.cell
+def _(mo):
+    mo.md(r"""
+    ### What to notice
+
+    - **λ = 0, m_d = 0:** the log plot is a straight line, with slope $-1/T$. Inequality
+      climbs to a Gini of 0.5 purely from random trading, with no skill or advantage.
+    - **Raise λ:** thrift squeezes the distribution toward the mean; the peak appears and
+      the Gini falls.
+    - **Raise m_d:** the distribution shifts left, down to $-m_d$, and gets wider because
+      $T = \langle m \rangle + m_d$. Total money is still conserved, since each debt is a
+      matching credit. This is the closest thing here to a bond: lending creates a
+      negative-energy state on one side and a positive claim on the other.
+
+    ## 2. The superthermal tail
+
+    Real income data are exponential for roughly the bottom 95%, but the top few percent
+    follow a power law. Yakovenko's explanation: high earners grow mainly through
+    *multiplicative* processes like investment returns, not by conserved exchange.
+
+    A minimal model of that is a Kesten-type process,
+    $w \to a\,w + 1$ with random $a = e^{\mu + \sigma z}$ and $\mu < 0$. Its stationary
+    tail is a power law $P(w > x) \sim x^{-\alpha}$ with $\alpha = -2\mu/\sigma^2$.
+    Here $\mu = -0.04$ and you can vary the volatility.
+    """)
+
+
+@app.cell
+def _(mo):
+    sigma = mo.ui.slider(0.15, 0.35, step=0.01, value=0.20, label="return volatility σ")
+    sigma
+    return (sigma,)
+
+
+@app.cell
+def _(np, plt, sigma):
+    _mu = -0.04
+    _rng = np.random.default_rng(7)
+    _w = np.ones(20000)
+    for _t in range(1500):
+        _w = np.exp(_mu + sigma.value * _rng.standard_normal(_w.size)) * _w + 1.0
+
+    _alpha_th = -2 * _mu / sigma.value**2
+    _s = np.sort(_w)[::-1]
+    _k = 400  # top 2%
+    _alpha_hat = 1 / np.mean(np.log(_s[:_k] / _s[_k]))
+    _ccdf = np.arange(1, _s.size + 1) / _s.size
+
+    fig2, _ax = plt.subplots(1, 2, figsize=(11, 3.8))
+
+    _ax[0].semilogy(_s, _ccdf, lw=1.5)
+    _ax[0].set_xlabel("wealth w")
+    _ax[0].set_ylabel("P(W > w)")
+    _ax[0].set_title("Semilog: curves upward, not exponential")
+
+    _ax[1].loglog(_s, _ccdf, lw=1.5, label="simulation")
+    _ref_x = _s[_k] * np.array([1, _s[0] / _s[_k]])
+    _ref_y = _ccdf[_k] * (_ref_x / _s[_k]) ** (-_alpha_th)
+    _ax[1].loglog(_ref_x, _ref_y, "r--", label=f"slope -α = -{_alpha_th:.2f}")
+    _ax[1].set_xlabel("wealth w")
+    _ax[1].set_title(f"Log-log: power law (theory α = {_alpha_th:.2f}, Hill α̂ = {_alpha_hat:.2f})")
+    _ax[1].legend()
+
+    fig2.tight_layout()
+    fig2
+
+
+@app.cell
+def _(mo):
+    mo.md(r"""
+    ## Summary
+
+    1. Conserved pairwise exchange gives Boltzmann-Gibbs, with $T = \langle m \rangle$.
+       Inequality emerges with no built-in advantage.
+    2. Saving propensity turns it into a gamma distribution.
+    3. Debt lowers the floor from 0 to $-m_d$ and raises the effective temperature.
+    4. The bulk is "thermal"; the top tail is "superthermal", driven by multiplicative
+       growth rather than exchange.
+
+    **Relevance to the bond/equity question:** only the conserved-money part of this is
+    literal thermodynamics. Interest, credit creation and returns break the conservation
+    law, which is why the tail needs a different mechanism.
+
+    **Papers:** Drăgulescu & Yakovenko, *Statistical mechanics of money*,
+    [cond-mat/0001432](https://arxiv.org/abs/cond-mat/0001432); the short survey
+    *Statistical Mechanics of Money, Income, and Wealth*; and
+    *Statistical mechanics of money, debt, and energy consumption*.
+    """)
+
+
+if __name__ == "__main__":
+    app.run()
