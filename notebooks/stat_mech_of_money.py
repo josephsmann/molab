@@ -113,7 +113,6 @@ def _(mo):
 @app.cell
 def _(exp, lgamma, np, pi, sqrt):
     M0 = 100.0
-    N_AGENTS = 5000
 
     def gini(v):
         s = np.sort(v)
@@ -138,6 +137,16 @@ def _(exp, lgamma, np, pi, sqrt):
         )
         return out
 
+    def tail_theory(m0, lam, debt, m_max, k=4000):
+        """Theoretical P(M >= m) on a grid, by summing the density from the right end."""
+        temp = m0 + debt
+        hi = max(m_max * 1.2, 15 * temp - debt)
+        grid = np.linspace(-debt, hi, k)
+        pdf = gamma_pdf(grid, m0, lam, debt)
+        dx = grid[1] - grid[0]
+        ccdf = np.cumsum(pdf[::-1])[::-1] * dx - 0.5 * pdf * dx
+        return grid, ccdf
+
     def simulate(n_agents, sweeps, m0, lam, debt, seed=1):
         rng = np.random.default_rng(seed)
         # shifted money x = m + debt >= 0 implements the debt floor m >= -debt
@@ -156,7 +165,7 @@ def _(exp, lgamma, np, pi, sqrt):
             hist.append(gini(x))
         return x - debt, np.array(hist)
 
-    return M0, N_AGENTS, gamma_pdf, gini_theory, simulate
+    return M0, gamma_pdf, gini_theory, simulate, tail_theory
 
 
 @app.cell
@@ -164,13 +173,18 @@ def _(mo):
     lam = mo.ui.slider(0.0, 0.9, step=0.05, value=0.0, label="saving propensity λ")
     debt = mo.ui.slider(0, 200, step=10, value=0, label="debt limit m_d")
     sweeps = mo.ui.slider(1, 300, step=1, value=150, label="sweeps (trades per agent ≈ sweeps)")
-    mo.hstack([lam, debt, sweeps], justify="start", gap=2)
-    return debt, lam, sweeps
+    n_agents = mo.ui.slider(
+        steps=[20, 50, 100, 200, 500, 1000, 2000, 5000],
+        value=5000,
+        label="number of agents N",
+    )
+    mo.hstack([lam, debt, sweeps, n_agents], justify="start", gap=2, wrap=True)
+    return debt, lam, n_agents, sweeps
 
 
 @app.cell
-def _(M0, N_AGENTS, debt, lam, simulate, sweeps):
-    money, gini_hist = simulate(N_AGENTS, sweeps.value, M0, lam.value, debt.value)
+def _(M0, debt, lam, n_agents, simulate, sweeps):
+    money, gini_hist = simulate(n_agents.value, sweeps.value, M0, lam.value, debt.value)
     return gini_hist, money
 
 
@@ -209,18 +223,12 @@ def _(M0, debt, gamma_pdf, gini_hist, gini_theory, lam, money, np, plt):
 
 
 @app.cell
-def _(M0, debt, gamma_pdf, lam, mo, money, np, plt):
+def _(M0, debt, lam, mo, money, np, plt, tail_theory):
     _n = len(money)
     _s = np.sort(money)
     _emp = np.arange(_n, 0, -1) / _n  # fraction of agents with money >= m_(i)
 
-    _temp = M0 + debt.value
-    _hi = max(money.max() * 1.2, 15 * _temp - debt.value)
-    _grid = np.linspace(-debt.value, _hi, 4000)
-    _pdf = gamma_pdf(_grid, M0, lam.value, debt.value)
-    _dx = _grid[1] - _grid[0]
-    # tail sum from the right end, so small tail values stay accurate
-    _theory = np.cumsum(_pdf[::-1])[::-1] * _dx - 0.5 * _pdf * _dx
+    _grid, _theory = tail_theory(M0, lam.value, debt.value, money.max())
 
     fig_ccdf, _ax = plt.subplots(figsize=(6.5, 3.8))
     _ax.semilogy(_s, _emp, lw=2, label="simulation")
@@ -250,9 +258,49 @@ def _(M0, debt, gamma_pdf, lam, mo, money, np, plt):
 
 
 @app.cell
+def _(M0, debt, lam, mo, money, np, plt, tail_theory):
+    _n = len(money)
+    _rich_first = np.sort(money)[::-1]
+    _rank = np.arange(1, _n + 1)
+
+    # theory: the money m at rank r solves P(M >= m) = (r - 1/2) / N
+    _grid, _ccdf = tail_theory(M0, lam.value, debt.value, money.max())
+    _expected = np.interp((_rank - 0.5) / _n, _ccdf[::-1], _grid[::-1])
+
+    fig_rank, _ax = plt.subplots(figsize=(6.5, 3.8))
+    _ax.plot(
+        _rank,
+        _rich_first,
+        "o",
+        ms=2.5 if _n > 1000 else 5,
+        label=f"each agent (N = {_n})",
+    )
+    _ax.plot(_rank, _expected, "r--", lw=2, label="theory")
+    _ax.axhline(0, color="gray", lw=0.6)
+    _ax.set_xlabel("rank (1 = richest)")
+    _ax.set_ylabel("money m")
+    _ax.set_title("Every agent, richest first")
+    _ax.legend()
+    fig_rank.tight_layout()
+
+    mo.vstack(
+        [
+            mo.md(
+                r"""
+    **One dot per agent.** Each dot is a single agent, sorted from richest to poorest. Use
+    the *number of agents* slider to make the dots countable. For Boltzmann-Gibbs the
+    curve is a logarithm, $m(r) = T \ln(N / r) - m_d$: a few agents far above the rest,
+    then a long, slowly falling plateau of agents with modest holdings.
+    """
+            ),
+            fig_rank,
+        ]
+    )
+
+
+@app.cell
 def _(
     M0,
-    N_AGENTS,
     debt,
     gamma_pdf,
     gini_hist,
@@ -260,9 +308,11 @@ def _(
     lam,
     mo,
     money,
+    n_agents,
     np,
 ):
     _temp = M0 + debt.value
+    _n_agents = n_agents.value
 
     # "No money" = at most 1% of the average starting money; "in debt" = below zero.
     _broke_thr = 0.01 * M0
@@ -279,11 +329,13 @@ def _(
     _cnt, _edges = np.histogram(money, bins=40)
     _cen = 0.5 * (_edges[1:] + _edges[:-1])
     _ok = _cnt >= 30
-    if lam.value == 0 and _ok.sum() > 3:
+    if lam.value > 0:
+        _fit = "n/a (not exponential when λ > 0)"
+    elif _ok.sum() > 3:
         _slope = np.polyfit(_cen[_ok], np.log(_cnt[_ok]), 1)[0]
         _fit = f"{-1 / _slope:.1f}"
     else:
-        _fit = "n/a (not exponential when λ > 0)"
+        _fit = "n/a (too few agents for a log-slope fit)"
 
     mo.md(f"""
     **Checks**
@@ -295,9 +347,9 @@ def _(
     - Gini now: {gini_hist[-1]:.3f}, equilibrium theory: {gini_theory(lam.value):.3f}
       (0.5 for the pure exponential)
     - Agents with essentially no money (m ≤ {_broke_thr:.0f}, 1% of the average):
-      **{_n_broke} of {N_AGENTS}** ({_n_broke / N_AGENTS:.2%}), theory {_p_broke:.2%}
-    - Agents in debt (m < 0): **{_n_debt}** ({_n_debt / N_AGENTS:.1%}), theory {_p_debt:.1%}
-    - Agents: {N_AGENTS}
+      **{_n_broke} of {_n_agents}** ({_n_broke / _n_agents:.2%}), theory {_p_broke:.2%}
+    - Agents in debt (m < 0): **{_n_debt}** ({_n_debt / _n_agents:.1%}), theory {_p_debt:.1%}
+    - Agents: {_n_agents}
     """)
 
 
