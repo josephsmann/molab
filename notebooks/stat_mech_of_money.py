@@ -258,7 +258,7 @@ def _(M0, debt, lam, mo, money, np, plt, tail_theory):
 
 
 @app.cell
-def _(M0, debt, lam, mo, money, np, plt, tail_theory):
+def _(M0, debt, gamma_pdf, lam, mo, money, np, plt, tail_theory):
     _n = len(money)
     _rich_first = np.sort(money)[::-1]
     _rank = np.arange(1, _n + 1)
@@ -266,6 +266,18 @@ def _(M0, debt, lam, mo, money, np, plt, tail_theory):
     # theory: the money m at rank r solves P(M >= m) = (r - 1/2) / N
     _grid, _ccdf = tail_theory(M0, lam.value, debt.value, money.max())
     _expected = np.interp((_rank - 0.5) / _n, _ccdf[::-1], _grid[::-1])
+
+    # simulation: smallest number of richest agents whose money adds up to half the total
+    _cum = np.cumsum(_rich_first)
+    _half_rank = int(np.argmax(_cum >= 0.5 * _cum[-1]) + 1)
+
+    # theory: richest fraction p whose share of all money, the integral of m*P(m) above
+    # the cutoff, reaches 1/2
+    _pdf = gamma_pdf(_grid, M0, lam.value, debt.value)
+    _dx = _grid[1] - _grid[0]
+    _held_above = np.cumsum((_grid * _pdf)[::-1])[::-1] * _dx
+    _cut = np.where(_held_above >= 0.5 * (_grid * _pdf).sum() * _dx)[0].max()
+    _half_theory = _ccdf[_cut] * _n
 
     fig_rank, _ax = plt.subplots(figsize=(6.5, 3.8))
     _ax.plot(
@@ -276,6 +288,19 @@ def _(M0, debt, lam, mo, money, np, plt, tail_theory):
         label=f"each agent (N = {_n})",
     )
     _ax.plot(_rank, _expected, "r--", lw=2, label="theory")
+    _ax.axvline(
+        _half_rank,
+        color="green",
+        lw=1.5,
+        label=f"richest {_half_rank} ({_half_rank / _n:.1%}) hold half of all money",
+    )
+    _ax.axvline(
+        _half_theory,
+        color="green",
+        ls=":",
+        lw=1.5,
+        label=f"theory: {_half_theory / _n:.1%}",
+    )
     _ax.axhline(0, color="gray", lw=0.6)
     _ax.set_xlabel("rank (1 = richest)")
     _ax.set_ylabel("money m")
@@ -291,6 +316,11 @@ def _(M0, debt, lam, mo, money, np, plt, tail_theory):
     the *number of agents* slider to make the dots countable. For Boltzmann-Gibbs the
     curve is a logarithm, $m(r) = T \ln(N / r) - m_d$: a few agents far above the rest,
     then a long, slowly falling plateau of agents with modest holdings.
+
+    **Half the money.** The green line marks how many of the richest agents it takes to hold
+    half of all money. For the pure exponential, the richest fraction $p$ holds a share
+    $p(1 - \ln p)$, and setting that to $\tfrac12$ gives $p \approx 18.7\%$. So random
+    exchange alone concentrates half the wealth in under a fifth of the agents.
     """
             ),
             fig_rank,
