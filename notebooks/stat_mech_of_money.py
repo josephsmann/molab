@@ -209,6 +209,47 @@ def _(M0, debt, gamma_pdf, gini_hist, gini_theory, lam, money, np, plt):
 
 
 @app.cell
+def _(M0, debt, gamma_pdf, lam, mo, money, np, plt):
+    _n = len(money)
+    _s = np.sort(money)
+    _emp = np.arange(_n, 0, -1) / _n  # fraction of agents with money >= m_(i)
+
+    _temp = M0 + debt.value
+    _hi = max(money.max() * 1.2, 15 * _temp - debt.value)
+    _grid = np.linspace(-debt.value, _hi, 4000)
+    _pdf = gamma_pdf(_grid, M0, lam.value, debt.value)
+    _dx = _grid[1] - _grid[0]
+    # tail sum from the right end, so small tail values stay accurate
+    _theory = np.cumsum(_pdf[::-1])[::-1] * _dx - 0.5 * _pdf * _dx
+
+    fig_ccdf, _ax = plt.subplots(figsize=(6.5, 3.8))
+    _ax.semilogy(_s, _emp, lw=2, label="simulation")
+    _ax.semilogy(_grid[_theory > 0], _theory[_theory > 0], "r--", lw=2, label="theory")
+    _ax.axhline(1 / _n, color="gray", ls=":", label="1/N (a single agent)")
+    _ax.set_xlim(-debt.value, money.max() * 1.05)
+    _ax.set_ylim(0.5 / _n, 1.5)
+    _ax.set_xlabel("money m")
+    _ax.set_ylabel("P(M ≥ m)")
+    _ax.set_title("Cumulative (tail) distribution")
+    _ax.legend()
+    fig_ccdf.tight_layout()
+
+    mo.vstack(
+        [
+            mo.md(
+                r"""
+    **Cumulative view.** The fraction of agents with at least $m$, $P(M \ge m)$, has no
+    empty-bin problem, because every agent contributes. For Boltzmann-Gibbs it is again
+    exponential, $P(M \ge m) = e^{-(m+m_d)/T}$, a straight line on this log axis.
+    The simulation can only resolve down to $1/N$, where a single agent is left.
+    """
+            ),
+            fig_ccdf,
+        ]
+    )
+
+
+@app.cell
 def _(M0, N_AGENTS, debt, gini_hist, gini_theory, lam, mo, money, np):
     _temp = M0 + debt.value
     _cnt, _edges = np.histogram(money, bins=40)
