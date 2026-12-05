@@ -58,8 +58,8 @@ def _(mo):
 
 @app.cell
 def _(mo):
-    capm_rf = mo.ui.slider(0.0, 8.0, step=0.25, value=3.0, label="Risk-free rate r_f (% / yr)", show_value=True)
-    capm_rm = mo.ui.slider(4.0, 16.0, step=0.25, value=9.0, label="Expected market return R_m (% / yr)", show_value=True)
+    capm_rf = mo.ui.slider(0.0, 8.0, step=0.25, value=3.0, label=r"Risk-free rate $r_f$ (% / yr)", show_value=True)
+    capm_rm = mo.ui.slider(4.0, 16.0, step=0.25, value=9.0, label=r"Expected market return $R_m$ (% / yr)", show_value=True)
     capm_beta = mo.ui.slider(0.0, 2.5, step=0.05, value=1.4, label="Stock beta", show_value=True)
     capm_obs = mo.ui.slider(0.0, 20.0, step=0.25, value=11.0, label="Observed average return (% / yr)", show_value=True)
     mo.vstack([capm_rf, capm_rm, capm_beta, capm_obs])
