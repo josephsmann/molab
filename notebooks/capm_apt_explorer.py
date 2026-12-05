@@ -47,6 +47,7 @@ def _(mo):
     $$E[R] = r_f + \beta \,(R_m - r_f)$$
 
     - $r_f$: return on a risk-free asset such as a short government bill.
+    - $R_m$: the expected return of the whole market, for example a broad stock index.
     - $R_m - r_f$: the extra return the whole market pays over the risk-free rate (the *market premium*).
     - $\beta$: how strongly the stock moves with the market. Beta 1 means it moves with it; 2 means twice as hard.
 
