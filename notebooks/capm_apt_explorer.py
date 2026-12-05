@@ -60,7 +60,7 @@ def _(mo):
 def _(mo):
     capm_rf = mo.ui.slider(0.0, 8.0, step=0.25, value=3.0, label=r"Risk-free rate $r_f$ (% / yr)", show_value=True)
     capm_rm = mo.ui.slider(4.0, 16.0, step=0.25, value=9.0, label=r"Expected market return $R_m$ (% / yr)", show_value=True)
-    capm_beta = mo.ui.slider(0.0, 2.5, step=0.05, value=1.4, label="Stock beta", show_value=True)
+    capm_beta = mo.ui.slider(0.0, 2.5, step=0.05, value=1.4, label=r"Stock beta $\beta$", show_value=True)
     capm_obs = mo.ui.slider(0.0, 20.0, step=0.25, value=11.0, label="Observed average return (% / yr)", show_value=True)
     mo.vstack([capm_rf, capm_rm, capm_beta, capm_obs])
     return capm_beta, capm_obs, capm_rf, capm_rm
@@ -162,9 +162,9 @@ def _(mo):
 
 @app.cell
 def _(mo):
-    apt_lam_oil = mo.ui.slider(-1.0, 4.0, step=0.1, value=1.0, label="Price of oil risk λ_oil (% per unit)", show_value=True)
-    apt_lam_rate = mo.ui.slider(-1.0, 4.0, step=0.1, value=1.5, label="Price of interest-rate risk λ_rates", show_value=True)
-    apt_lam_growth = mo.ui.slider(-1.0, 4.0, step=0.1, value=2.5, label="Price of growth risk λ_growth", show_value=True)
+    apt_lam_oil = mo.ui.slider(-1.0, 4.0, step=0.1, value=1.0, label=r"Price of oil risk $\lambda_{oil}$ (% per unit)", show_value=True)
+    apt_lam_rate = mo.ui.slider(-1.0, 4.0, step=0.1, value=1.5, label=r"Price of interest-rate risk $\lambda_{rates}$", show_value=True)
+    apt_lam_growth = mo.ui.slider(-1.0, 4.0, step=0.1, value=2.5, label=r"Price of growth risk $\lambda_{growth}$", show_value=True)
     mo.vstack([mo.md("**Step 1. Set what the market pays for each risk**"), apt_lam_oil, apt_lam_rate, apt_lam_growth])
     return apt_lam_growth, apt_lam_oil, apt_lam_rate
 
@@ -179,9 +179,9 @@ def _(mo):
         "Custom (use sliders below)": None,
     }
     apt_preset = mo.ui.dropdown(options=PRESETS, value="Airline", label="Step 2. Pick a stock")
-    apt_b_oil = mo.ui.slider(-1.0, 3.0, step=0.1, value=1.0, label="Custom exposure to oil β_oil", show_value=True)
-    apt_b_rate = mo.ui.slider(-1.0, 3.0, step=0.1, value=1.0, label="Custom exposure to rates β_rates", show_value=True)
-    apt_b_growth = mo.ui.slider(-1.0, 3.0, step=0.1, value=1.0, label="Custom exposure to growth β_growth", show_value=True)
+    apt_b_oil = mo.ui.slider(-1.0, 3.0, step=0.1, value=1.0, label=r"Custom exposure to oil $\beta_{oil}$", show_value=True)
+    apt_b_rate = mo.ui.slider(-1.0, 3.0, step=0.1, value=1.0, label=r"Custom exposure to rates $\beta_{rates}$", show_value=True)
+    apt_b_growth = mo.ui.slider(-1.0, 3.0, step=0.1, value=1.0, label=r"Custom exposure to growth $\beta_{growth}$", show_value=True)
     apt_quoted = mo.ui.slider(0.0, 12.0, step=0.1, value=7.0, label="Step 3. Return the market currently implies (% / yr)", show_value=True)
     mo.vstack([apt_preset, apt_b_oil, apt_b_rate, apt_b_growth, apt_quoted])
     return PRESETS, apt_b_growth, apt_b_oil, apt_b_rate, apt_preset, apt_quoted
