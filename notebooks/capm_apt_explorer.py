@@ -292,7 +292,7 @@ def _(mo):
     ## 3. How the two connect
 
     CAPM is APT with a single factor, the market. Set both oil and rates exposures to 0 using Custom,
-    set growth exposure to a beta, and set the growth price to the market premium (R_m − r_f in section 1):
+    set growth exposure to a beta, and set the growth price to the market premium ($R_m - r_f$ in section 1):
     the APT formula collapses to the CAPM line.
 
     Where the series fits in: both models assume prices are fixed by *risk*. Honchar's graph looks for
