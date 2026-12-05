@@ -86,24 +86,26 @@ def _(alt, capm_beta, capm_obs, capm_rf, capm_rm, mo, pl):
         {"beta": [_b], "fair": [_fair], "obs": [_obs], "label": ["Your stock"]}
     )
 
-    _ymin = min(0.0, _obs, _rf) - 1
-    _ymax = max(_rf + 2.5 * (_rm - _rf), _obs) + 1
-    _y = alt.Y("ret:Q", title="Return (% / yr)", scale=alt.Scale(domain=[_ymin, _ymax]))
-    _x = alt.X("beta:Q", title="Beta", scale=alt.Scale(domain=[0, 2.5]))
+    # fixed axes so the chart does not rescale when a slider moves;
+    # anything outside the range is clipped at the edge of the plot
+    _y = alt.Y("ret:Q", title="Return (% / yr)", scale=alt.Scale(domain=[-4, 30], nice=False))
+    _x = alt.X("beta:Q", title="Beta", scale=alt.Scale(domain=[0, 2.5], nice=False))
 
-    _sml = alt.Chart(_line).mark_line(strokeWidth=3).encode(x=_x, y=_y)
+    _sml = alt.Chart(_line).mark_line(strokeWidth=3, clip=True).encode(x=_x, y=_y)
     _ex_pts = alt.Chart(_examples).mark_circle(size=90, color="gray").encode(
         x=_x, y=_y, tooltip=["name", "beta", "ret"]
     )
     _ex_txt = alt.Chart(_examples).mark_text(dy=-12, color="gray").encode(x=_x, y=_y, text="name")
-    _gap_rule = alt.Chart(_stock).mark_rule(strokeDash=[4, 3], color="crimson").encode(
-        x="beta:Q", y="fair:Q", y2="obs:Q"
+    _ys = alt.Scale(domain=[-4, 30], nice=False)
+    _xs = alt.Scale(domain=[0, 2.5], nice=False)
+    _gap_rule = alt.Chart(_stock).mark_rule(strokeDash=[4, 3], color="crimson", clip=True).encode(
+        x=alt.X("beta:Q", scale=_xs), y=alt.Y("fair:Q", scale=_ys), y2="obs:Q"
     )
-    _fair_pt = alt.Chart(_stock).mark_point(size=120, color="black", filled=False).encode(
-        x="beta:Q", y="fair:Q", tooltip=["label", "beta", "fair"]
+    _fair_pt = alt.Chart(_stock).mark_point(size=120, color="black", filled=False, clip=True).encode(
+        x=alt.X("beta:Q", scale=_xs), y=alt.Y("fair:Q", scale=_ys), tooltip=["label", "beta", "fair"]
     )
-    _obs_pt = alt.Chart(_stock).mark_circle(size=140, color="crimson").encode(
-        x="beta:Q", y="obs:Q", tooltip=["label", "beta", "obs"]
+    _obs_pt = alt.Chart(_stock).mark_circle(size=140, color="crimson", clip=True).encode(
+        x=alt.X("beta:Q", scale=_xs), y=alt.Y("obs:Q", scale=_ys), tooltip=["label", "beta", "obs"]
     )
     _chart = (_sml + _ex_pts + _ex_txt + _gap_rule + _fair_pt + _obs_pt).properties(width=560, height=340)
 
@@ -226,7 +228,7 @@ def _(
         .mark_bar()
         .encode(
             x=alt.X("part:N", sort=["Risk-free", "Oil", "Rates", "Growth", "APT total"], title=None),
-            y=alt.Y("value:Q", title="Contribution to expected return (% / yr)"),
+            y=alt.Y("value:Q", title="Contribution to expected return (% / yr)", scale=alt.Scale(domain=[-10, 30], nice=False, clamp=True)),
             color=alt.Color("kind:N", legend=None),
             tooltip=["part", alt.Tooltip("value:Q", format=".2f")],
         )
