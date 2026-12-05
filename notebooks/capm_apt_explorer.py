@@ -32,8 +32,8 @@ def _(mo):
     If the market pays more or less than that, there is a mispricing, which is where
     his "alpha lives in the violated assumptions" idea comes from.
 
-    - **CAPM** says one thing matters: how much the stock moves with the whole market (its *beta*).
-    - **APT** says several things can matter: each stock has its own exposures to several risk factors.
+    - **CAPM** (Capital Asset Pricing Model) says one thing matters: how much the stock moves with the whole market (its *beta*).
+    - **APT** (Arbitrage Pricing Theory) says several things can matter: each stock has its own exposures to several risk factors.
 
     The factor names, exposures and premiums below are my illustrations, not numbers from the articles.
     """)
@@ -42,7 +42,7 @@ def _(mo):
 @app.cell
 def _(mo):
     mo.md(r"""
-    ## 1. CAPM: one risk, one line
+    ## 1. CAPM (Capital Asset Pricing Model): one risk, one line
 
     $$E[R] = r_f + \beta \,(R_m - r_f)$$
 
@@ -147,7 +147,7 @@ def _(mo):
 @app.cell
 def _(mo):
     mo.md(r"""
-    ## 2. APT: several risks, each with a price
+    ## 2. APT (Arbitrage Pricing Theory): several risks, each with a price
 
     $$E[R] = r_f + \beta_{oil}\lambda_{oil} + \beta_{rates}\lambda_{rates} + \beta_{growth}\lambda_{growth}$$
 
