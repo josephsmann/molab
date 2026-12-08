@@ -22,7 +22,6 @@ def _():
     import altair as alt
 
     alt.data_transformers.disable_max_rows()
-
     return alt, mo, np, pl
 
 
@@ -52,6 +51,64 @@ def _(mo):
     time $t_0$. Then we measure how that intervention propagates.
     If the gap *grows*, the system amplifies power (runaway).
     If it *shrinks*, the system damps it (self-correcting).
+    """)
+
+
+@app.cell
+def _(mo):
+    mo.md(r"""
+    ## The update equations
+
+    Let $R(t) = \sum_j r_j(t)$ be total resources (held constant). Each step
+    takes $r_i(t)$ to $r_i(t+1)$ as follows.
+
+    **Influence share.** How much of the new value actor $i$ captures:
+    $$
+    s_i = \frac{r_i^{\alpha}}{\sum_j r_j^{\alpha}}
+    $$
+
+    **Gain** from that influence, with growth rate $g$:
+    $$
+    G_i = g \, R \, s_i
+    $$
+
+    **Checks.** Pushback applies only above an equal share, and capture $\gamma$
+    lets a dominant actor escape it:
+    $$
+    e_i = \max\!\left(s_i - \tfrac{1}{N},\ 0\right), \qquad
+    P_i = \kappa \, e_i \, (1 - s_i)^{\gamma} \, r_i
+    $$
+
+    **Redistribution** at a flat rate: $X_i = \tau \, r_i$.
+
+    **Combine.** Pushback and tax are pooled and shared equally:
+    $$
+    \tilde r_i = r_i + G_i - P_i - X_i + \frac{1}{N}\sum_j \left(P_j + X_j\right)
+    $$
+
+    **Shocks**, mean-preserving, with $\varepsilon_i \sim \mathcal N(0, \sigma^2)$:
+    $$
+    \hat r_i = \tilde r_i \, e^{\varepsilon_i - \sigma^2/2}
+    $$
+
+    **Renormalise** so total resources stay fixed:
+    $$
+    r_i(t+1) = R(t)\,\frac{\hat r_i}{\sum_j \hat r_j}
+    $$
+
+    **The plotted share** is simply $\text{share}_i(t) = r_i(t) / R(t)$.
+    Note the difference from $s_i$: when $\alpha > 1$, an actor's *influence*
+    share $s_i$ is larger than its *resource* share, and that gap is what
+    compounds. When $\alpha = 1$ they coincide; when $\alpha < 1$, the big
+    actors' influence lags their resources, which damps concentration.
+
+    **The intervention** in section 2 replaces $r_k(t_0)$ with $r_k(t_0) + \delta$
+    and reruns with the same $\varepsilon$. With $r^{\text{do}}$ as that run:
+    $$
+    \text{amplification}(h) = \frac{r_k^{\text{do}}(t_0{+}h) - r_k(t_0{+}h)}{\delta},
+    \qquad
+    \text{spillover}(h) = \frac{\sum_{j \ne k} \left| r_j^{\text{do}}(t_0{+}h) - r_j(t_0{+}h)\right|}{\delta}
+    $$
     """)
 
 
