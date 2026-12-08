@@ -285,6 +285,130 @@ def _(alt, conc_df, mo, params, share_df):
 
 
 @app.cell
+def _(mo):
+    q_dial = mo.ui.slider(0.0, 8.0, step=0.1, value=2.0, label="Order q")
+    mo.vstack(
+        [
+            mo.md(
+                r"""
+    ## 1b. Counting actors with a dial: Rényi entropy and Hill numbers
+
+    "How many actors matter?" has no single answer; it depends how much you
+    care about the big ones versus the small fry. The **Rényi entropy of order
+    $q$** makes that choice an explicit dial. With resource shares
+    $p_i = r_i / R$:
+    $$
+    H_q = \frac{1}{1-q}\,\ln \sum_i p_i^{\,q},
+    \qquad
+    D_q = e^{H_q} = \Big(\sum_i p_i^{\,q}\Big)^{\frac{1}{1-q}}
+    $$
+    $D_q$ is the **Hill number**: an effective number of actors at that
+    setting of the dial. Every $D_q$ equals $N$ when shares are equal and $1$
+    under monopoly. In between, they disagree, and the disagreement is
+    informative.
+
+    | $q$ | $D_q$ | What it counts |
+    |---|---|---|
+    | $0$ | number of actors with any share at all | richness: everyone counts, however tiny (always $N$ in this model) |
+    | $1$ (limit) | $\exp\!\big(-\sum_i p_i \ln p_i\big)$ | Shannon entropy: each actor weighted by its share |
+    | $2$ | $1 / \sum_i p_i^2$ | the inverse Herfindahl index used above. $\sum_i p_i^2$ is the chance that two randomly drawn units of resource belong to the same actor |
+    | $\infty$ (limit) | $1 / \max_i p_i$ | Berger–Parker: only the leader matters |
+
+    $D_q$ never increases as $q$ rises. A **flat profile** means power is
+    genuinely spread out; a profile that **drops steeply** means many small
+    actors exist but a few dominate. The same quantity appears as the
+    Laakso–Taagepera *effective number of parties* in political science
+    ($q=2$), the *effective number of species* in ecology, and the
+    *participation ratio* in physics, where its collapse signals localisation.
+    """
+            ),
+            q_dial,
+        ]
+    )
+    return (q_dial,)
+
+
+@app.cell
+def _(np):
+    def hill_number(P, q):
+        """Hill number D_q for share rows P (shape (..., N)); handles q=1 and q=inf."""
+        P = np.asarray(P, dtype=float)
+        if np.isinf(q):
+            return 1.0 / P.max(axis=-1)
+        if abs(q - 1.0) < 1e-9:
+            _logs = np.where(P > 0, P * np.log(np.where(P > 0, P, 1.0)), 0.0)
+            return np.exp(-_logs.sum(axis=-1))
+        if q == 0:
+            return (P > 0).sum(axis=-1).astype(float)
+        return (np.where(P > 0, P, 0.0) ** q).sum(axis=-1) ** (1.0 / (1.0 - q))
+
+    return (hill_number,)
+
+
+@app.cell
+def _(alt, base, hill_number, mo, np, params, pl, q_dial, shares):
+    _S = shares(base)
+    _t = np.arange(_S.shape[0])
+    _series = {
+        "q = 0": 0.0,
+        "q = 1 (Shannon)": 1.0,
+        "q = 2 (1/HHI)": 2.0,
+        "q = ∞ (1/leader)": np.inf,
+        f"q = {q_dial.value:g} (dial)": q_dial.value,
+    }
+    _ts = pl.concat(
+        [
+            pl.DataFrame({"t": _t, "D": hill_number(_S, _qv), "order": _name})
+            for _name, _qv in _series.items()
+        ]
+    )
+    _time_chart = (
+        alt.Chart(_ts)
+        .mark_line()
+        .encode(
+            x=alt.X("t:Q", title="time"),
+            y=alt.Y("D:Q", title="effective number of actors D_q", scale=alt.Scale(domain=[0, params["N"]])),
+            color=alt.Color("order:N", title=None, sort=list(_series)),
+            strokeDash=alt.condition(alt.datum.order == list(_series)[-1], alt.value([5, 3]), alt.value([1, 0])),
+            tooltip=["order", "t", alt.Tooltip("D:Q", format=".2f")],
+        )
+        .properties(width=420, height=260, title="Hill numbers over time")
+    )
+    _qs = np.concatenate([np.linspace(0, 8, 81)])
+    _final = _S[-1]
+    _start = _S[0]
+    _profile = pl.concat(
+        [
+            pl.DataFrame({"q": _qs, "D": [hill_number(_P, _qq) for _qq in _qs], "when": _lbl})
+            for _P, _lbl in [(_start, "start (t = 0)"), (_final, "end (t = T)")]
+        ]
+    )
+    _prof_chart = (
+        alt.Chart(_profile)
+        .mark_line()
+        .encode(
+            x=alt.X("q:Q", title="order q"),
+            y=alt.Y("D:Q", title="D_q", scale=alt.Scale(domain=[0, params["N"]])),
+            color=alt.Color("when:N", title=None),
+            tooltip=[alt.Tooltip("q:Q", format=".1f"), alt.Tooltip("D:Q", format=".2f"), "when"],
+        )
+        .properties(width=420, height=260, title="Diversity profile")
+    )
+    _dial_rule = alt.Chart(pl.DataFrame({"q": [q_dial.value]})).mark_rule(strokeDash=[4, 4], color="gray").encode(x="q:Q")
+    _d_end = hill_number(_final, q_dial.value)
+    mo.vstack(
+        [
+            mo.hstack([_time_chart, _prof_chart + _dial_rule]),
+            mo.md(
+                f"At the end of the run: $D_{{{q_dial.value:g}}}$ = **{_d_end:.2f}**, "
+                f"$D_1$ = {hill_number(_final, 1.0):.2f}, $D_2$ = {hill_number(_final, 2.0):.2f}, "
+                f"$D_\\infty$ = {hill_number(_final, np.inf):.2f}, out of $N$ = {params['N']}."
+            ),
+        ]
+    )
+
+
+@app.cell
 def _(mo, params):
     t0 = mo.ui.slider(0, max(params["T"] - 20, 1), value=min(20, params["T"] - 20), label="Intervene at t₀")
     delta = mo.ui.slider(0.05, 2.0, step=0.05, value=0.5, label="Size δ")
