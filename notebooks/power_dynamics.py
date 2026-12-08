@@ -59,8 +59,23 @@ def _(mo):
     mo.md(r"""
     ## The update equations
 
-    Let $R(t) = \sum_j r_j(t)$ be total resources (held constant). Each step
-    takes $r_i(t)$ to $r_i(t+1)$ as follows.
+    **Notation**
+
+    | Symbol | Meaning | Slider |
+    |---|---|---|
+    | $r_i(t)$ | resources held by actor $i$ at step $t$ (their wealth, or stock of power) | |
+    | $R(t) = \sum_j r_j(t)$ | total resources, held constant | |
+    | $N$ | number of actors | Actors N |
+    | $s_i$ | actor $i$'s *influence* share | |
+    | $\alpha$ | returns to power | α |
+    | $g$ | growth rate of new value each step | Growth g |
+    | $\kappa$ | accountability: strength of pushback | κ |
+    | $\gamma$ | capture: how far the dominant escape pushback | γ |
+    | $\tau$ | flat redistribution rate | τ |
+    | $\sigma$ | size of random shocks | σ |
+    | $\tilde r_i,\ \hat r_i$ | in-between values within one step (before and after the shock) | |
+
+    Each step takes $r_i(t)$ to $r_i(t+1)$ as follows.
 
     **Influence share.** How much of the new value actor $i$ captures:
     $$
