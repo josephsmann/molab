@@ -1,0 +1,365 @@
+# /// script
+# requires-python = ">=3.10"
+# dependencies = [
+#     "marimo",
+#     "numpy",
+#     "polars",
+#     "altair",
+# ]
+# ///
+
+import marimo
+
+__generated_with = "0.26.1"
+app = marimo.App(width="medium")
+
+
+@app.cell
+def _():
+    import marimo as mo
+    import numpy as np
+    import polars as pl
+    import altair as alt
+
+    alt.data_transformers.disable_max_rows()
+
+    return alt, mo, np, pl
+
+
+@app.cell
+def _(mo):
+    mo.md(r"""
+    # Power as causal influence over time
+
+    A toy **dynamic Bayesian network** of power. Each of $N$ actors has resources
+    $r_i(t)$. Those are the nodes. Every node at time $t$ feeds every node at
+    $t+1$ through four mechanisms:
+
+    1. **Influence.** Actor $i$ captures a share of new value proportional to
+       $r_i^{\alpha}$. With $\alpha > 1$, power has *increasing returns*:
+       being big makes you disproportionately bigger.
+    2. **Checks.** Everyone else pushes back on any actor above an equal share,
+       with strength $\kappa$ (accountability). The pushback is redistributed.
+    3. **Capture.** A dominant actor can weaken the checks on itself:
+       pushback is scaled by $(1 - \text{share}_i)^{\gamma}$. Large $\gamma$
+       means the powerful control their own parents in the graph.
+    4. **Redistribution** at a flat rate $\tau$, plus random shocks $\sigma$.
+
+    Total resources are held fixed, so only **relative** power matters.
+
+    **Power, defined causally.** We run the world twice with identical noise:
+    once as is, and once with $\operatorname{do}(r_k \mathrel{+}= \delta)$ at
+    time $t_0$. Then we measure how that intervention propagates.
+    If the gap *grows*, the system amplifies power (runaway).
+    If it *shrinks*, the system damps it (self-correcting).
+    """)
+
+
+@app.cell
+def _(mo):
+    n_actors = mo.ui.slider(5, 50, value=20, label="Actors N")
+    alpha = mo.ui.slider(0.6, 2.0, step=0.05, value=1.2, label="Returns to power α")
+    kappa = mo.ui.slider(0.0, 1.5, step=0.05, value=0.3, label="Accountability κ")
+    gamma = mo.ui.slider(0.0, 12.0, step=0.5, value=2.0, label="Capture γ")
+    tau = mo.ui.slider(0.0, 0.1, step=0.005, value=0.0, label="Redistribution τ")
+    growth = mo.ui.slider(0.01, 0.2, step=0.01, value=0.05, label="Growth g")
+    sigma = mo.ui.slider(0.0, 0.3, step=0.01, value=0.05, label="Noise σ")
+    steps = mo.ui.slider(50, 600, step=50, value=300, label="Time steps T")
+    seed = mo.ui.number(0, 9999, value=0, label="Seed")
+    mo.vstack(
+        [
+            mo.md("### Parameters"),
+            mo.hstack([alpha, kappa, gamma], justify="start"),
+            mo.hstack([tau, growth, sigma], justify="start"),
+            mo.hstack([n_actors, steps, seed], justify="start"),
+        ]
+    )
+    return alpha, gamma, growth, kappa, n_actors, seed, sigma, steps, tau
+
+
+@app.cell
+def _(np):
+    def simulate(N, T, alpha, growth, tau, kappa, gamma, sigma, seed, intervene=None):
+        """Return resources array of shape (T+1, N).
+
+        intervene = (t0, actor, delta) applies do(r_actor += delta) at step t0.
+        Shocks are drawn up front so the factual and counterfactual runs share them.
+        """
+        _rng = np.random.default_rng(seed)
+        _r = _rng.lognormal(0.0, 0.3, N)
+        _eps = _rng.normal(0.0, sigma, (T, N))
+        _R = np.empty((T + 1, N))
+        _R[0] = _r
+        for _t in range(T):
+            if intervene is not None and _t == intervene[0]:
+                _r = _r.copy()
+                _r[intervene[1]] += intervene[2]
+            _total = _r.sum()
+            _w = _r**alpha
+            _share = _w / _w.sum()
+            _gain = growth * _total * _share
+            _excess = np.clip(_share - 1.0 / N, 0.0, None)
+            _push = kappa * _excess * (1.0 - _share) ** gamma * _r
+            _tax = tau * _r
+            _pool = _push.sum() + _tax.sum()
+            _r = _r + _gain - _push - _tax + _pool / N
+            _r = _r * np.exp(_eps[_t] - sigma**2 / 2)
+            _r = _r * _total / _r.sum()
+            _R[_t + 1] = _r
+        return _R
+
+    def shares(R):
+        return R / R.sum(axis=1, keepdims=True)
+
+    def hhi_effective(R):
+        """Effective number of actors, 1/HHI. Equals N when equal, 1 at monopoly."""
+        _s = shares(R)
+        return 1.0 / (_s**2).sum(axis=1)
+
+    return hhi_effective, shares, simulate
+
+
+@app.cell
+def _(alpha, gamma, growth, kappa, n_actors, seed, sigma, steps, tau):
+    params = dict(
+        N=n_actors.value,
+        T=steps.value,
+        alpha=alpha.value,
+        growth=growth.value,
+        tau=tau.value,
+        kappa=kappa.value,
+        gamma=gamma.value,
+        sigma=sigma.value,
+        seed=int(seed.value),
+    )
+    return (params,)
+
+
+@app.cell
+def _(hhi_effective, np, params, pl, shares, simulate):
+    base = simulate(**params)
+    _s = shares(base)
+    share_df = pl.DataFrame(
+        {
+            "t": np.repeat(np.arange(_s.shape[0]), _s.shape[1]),
+            "actor": np.tile(np.arange(_s.shape[1]), _s.shape[0]),
+            "share": _s.ravel(),
+        }
+    )
+    conc_df = pl.DataFrame(
+        {
+            "t": np.arange(_s.shape[0]),
+            "top share": _s.max(axis=1),
+            "effective actors": hhi_effective(base),
+        }
+    )
+    return base, conc_df, share_df
+
+
+@app.cell
+def _(alt, conc_df, mo, params, share_df):
+    _lines = (
+        alt.Chart(share_df)
+        .mark_line(strokeWidth=1, opacity=0.7)
+        .encode(
+            x=alt.X("t:Q", title="time"),
+            y=alt.Y("share:Q", title="share of resources"),
+            color=alt.Color("actor:N", legend=None),
+            tooltip=["actor", "t", alt.Tooltip("share:Q", format=".3f")],
+        )
+        .properties(width=420, height=260, title="Each actor's share")
+    )
+    _eff = (
+        alt.Chart(conc_df)
+        .mark_line(color="#4c78a8")
+        .encode(
+            x=alt.X("t:Q", title="time"),
+            y=alt.Y(
+                "effective actors:Q",
+                title="effective number of actors (1/HHI)",
+                scale=alt.Scale(domain=[0, params["N"]]),
+            ),
+            tooltip=["t", alt.Tooltip("effective actors:Q", format=".2f")],
+        )
+        .properties(width=420, height=260, title="Concentration")
+    )
+    _final = conc_df["effective actors"][-1]
+    _verdict = (
+        "**Runaway:** power has concentrated."
+        if _final < 2
+        else "**Damped:** power stays spread out."
+        if _final > 0.6 * params["N"]
+        else "**In between:** partial concentration."
+    )
+    mo.vstack(
+        [
+            mo.md("## 1. What happens"),
+            mo.hstack([_lines, _eff]),
+            mo.md(
+                f"{_verdict} Final effective number of actors: **{_final:.2f}** of {params['N']}."
+            ),
+        ]
+    )
+
+
+@app.cell
+def _(mo, params):
+    t0 = mo.ui.slider(0, max(params["T"] - 20, 1), value=min(20, params["T"] - 20), label="Intervene at t₀")
+    delta = mo.ui.slider(0.05, 2.0, step=0.05, value=0.5, label="Size δ")
+    who = mo.ui.dropdown(
+        options=["largest actor", "median actor", "smallest actor"],
+        value="median actor",
+        label="Intervene on",
+    )
+    mo.vstack(
+        [
+            mo.md(
+                r"""
+    ## 2. Causal power: the do-intervention
+
+    Give one actor a nudge $\delta$ at $t_0$, rerun with the same shocks, and
+    track the difference. **Amplification** is how much of the nudge the actor
+    still holds, divided by $\delta$. Above 1 means power compounds.
+    **Spillover** is how much everyone else's resources moved, divided by $\delta$:
+    the actor's causal reach into others' outcomes.
+    """
+            ),
+            mo.hstack([who, t0, delta], justify="start"),
+        ]
+    )
+    return delta, t0, who
+
+
+@app.cell
+def _(base, delta, np, params, pl, simulate, t0, who):
+    _order = np.argsort(base[t0.value])
+    _k = int(
+        {"largest actor": _order[-1], "median actor": _order[len(_order) // 2], "smallest actor": _order[0]}[
+            who.value
+        ]
+    )
+    _do = simulate(**params, intervene=(t0.value, _k, delta.value))
+    _diff = (_do - base)[t0.value + 1 :]
+    _others = np.delete(_diff, _k, axis=1)
+    effect_df = pl.DataFrame(
+        {
+            "horizon": np.arange(1, _diff.shape[0] + 1),
+            "amplification": _diff[:, _k] / delta.value,
+            "spillover": np.abs(_others).sum(axis=1) / delta.value,
+        }
+    )
+    target_actor = _k
+    return effect_df, target_actor
+
+
+@app.cell
+def _(alt, effect_df, mo, target_actor):
+    _long = effect_df.unpivot(index="horizon", variable_name="measure", value_name="value")
+    _chart = (
+        alt.Chart(_long)
+        .mark_line()
+        .encode(
+            x=alt.X("horizon:Q", title="steps after intervention"),
+            y=alt.Y("value:Q", title="effect ÷ δ"),
+            color=alt.Color("measure:N", title=None),
+            tooltip=["measure", "horizon", alt.Tooltip("value:Q", format=".3f")],
+        )
+        .properties(width=700, height=260, title=f"Effect of do(r_{target_actor} += δ)")
+    )
+    _rule = alt.Chart().mark_rule(strokeDash=[4, 4], color="gray").encode(y=alt.datum(1))
+    _amp = effect_df["amplification"][-1]
+    mo.vstack(
+        [
+            _chart + _rule,
+            mo.md(
+                f"Final amplification: **{_amp:.2f}**. "
+                + ("The nudge grew: this system rewards early advantage." if _amp > 1 else "The nudge decayed: the system absorbs advantage.")
+            ),
+        ]
+    )
+
+
+@app.cell
+def _(mo):
+    run_sweep = mo.ui.run_button(label="Run phase map")
+    resolution = mo.ui.slider(6, 25, value=14, label="Grid resolution")
+    mo.vstack(
+        [
+            mo.md(
+                r"""
+    ## 3. Phase map: where are the runaway regions?
+
+    Sweep returns to power $\alpha$ against accountability $\kappa$, holding
+    the other parameters at their slider values. Colour is the final
+    effective number of actors as a fraction of $N$: dark means one actor
+    took everything. Then raise capture $\gamma$ and run it again to watch the
+    safe region shrink.
+    """
+            ),
+            mo.hstack([resolution, run_sweep], justify="start"),
+        ]
+    )
+    return resolution, run_sweep
+
+
+@app.cell
+def _(alt, hhi_effective, mo, np, params, pl, resolution, run_sweep, simulate):
+    mo.stop(not run_sweep.value, mo.md("_Press **Run phase map** to compute (a few seconds)._"))
+    _alphas = np.linspace(0.7, 2.0, resolution.value)
+    _kappas = np.linspace(0.0, 1.5, resolution.value)
+    _rows = []
+    _p = {**params, "T": min(params["T"], 250)}
+    for _a in _alphas:
+        for _kp in _kappas:
+            _R = simulate(**{**_p, "alpha": float(_a), "kappa": float(_kp)})
+            _rows.append((float(_a), float(_kp), float(hhi_effective(_R)[-1] / _p["N"])))
+    _df = pl.DataFrame(_rows, schema=["alpha", "kappa", "spread"], orient="row")
+    _heat = (
+        alt.Chart(_df)
+        .mark_rect()
+        .encode(
+            x=alt.X("alpha:O", title="returns to power α", axis=alt.Axis(format=".2f")),
+            y=alt.Y("kappa:O", title="accountability κ", sort="descending", axis=alt.Axis(format=".2f")),
+            color=alt.Color(
+                "spread:Q",
+                title="effective actors / N",
+                scale=alt.Scale(scheme="viridis", domain=[0, 1]),
+            ),
+            tooltip=[
+                alt.Tooltip("alpha:Q", format=".2f"),
+                alt.Tooltip("kappa:Q", format=".2f"),
+                alt.Tooltip("spread:Q", format=".2f"),
+            ],
+        )
+        .properties(width=520, height=420, title=f"Capture γ = {params['gamma']}, redistribution τ = {params['tau']}")
+    )
+    _heat
+
+
+@app.cell
+def _(mo):
+    mo.md(r"""
+    ## Things to try
+
+    - **Find the tipping point.** Set $\kappa = 0$ and raise $\alpha$ slowly
+      from 0.9. Somewhere just above 1 the system flips from damped to runaway.
+    - **Accountability can hold it.** At $\alpha = 1.5$, raise $\kappa$ until
+      power stays spread out.
+    - **Capture breaks accountability.** Keep that $\kappa$ and raise $\gamma$.
+      Past a threshold, the leader escapes the checks and the runaway returns,
+      even though accountability is "on paper" unchanged. This is Popper's
+      worry in model form: the problem isn't who rules, it's whether they stay
+      removable.
+    - **Early luck vs. structure.** In section 2, nudge the smallest actor
+      in a runaway regime and see whether a small advantage at $t_0$ decides
+      the winner.
+
+    **Extensions worth building:** make the influence network sparse rather
+    than all-to-all, so power can flow through specific edges; add periodic
+    elections that reset some edges; or replace the fixed $\alpha$ with
+    actors who can *invest* in raising their own $\alpha$ or $\gamma$.
+    """)
+
+
+if __name__ == "__main__":
+    app.run()
