@@ -75,6 +75,16 @@ def _(mo):
     | $\sigma$ | size of random shocks | σ |
     | $\tilde r_i,\ \hat r_i$ | in-between values within one step (before and after the shock) | |
 
+    **Effective number of actors** (the "Concentration" chart and the phase map)
+    is the inverse of the Herfindahl–Hirschman index of resource shares:
+    $$
+    N_{\text{eff}}(t) = \frac{1}{\sum_i \left(\dfrac{r_i(t)}{R(t)}\right)^{2}}
+    $$
+    It equals $N$ when everyone holds the same amount and $1$ when one actor
+    holds everything. Two actors at 50% each give $N_{\text{eff}} = 2$; one at
+    90% and nine at about 1.1% each give $N_{\text{eff}} \approx 1.2$.
+    The phase map colours by $N_{\text{eff}} / N$.
+
     Each step takes $r_i(t)$ to $r_i(t+1)$ as follows.
 
     **Influence share.** How much of the new value actor $i$ captures:
