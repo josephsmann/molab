@@ -460,23 +460,39 @@ def _(base, delta, np, params, pl, simulate, t0, who):
 
 @app.cell
 def _(alt, effect_df, mo, target_actor):
-    _long = effect_df.unpivot(index="horizon", variable_name="measure", value_name="value")
+    _labels = {
+        "amplification": f"amplification: how much of δ actor {target_actor} still holds",
+        "spillover": "spillover: total change in everyone else",
+    }
+    _long = effect_df.unpivot(index="horizon", variable_name="measure", value_name="value").with_columns(
+        alt_measure=effect_df.unpivot(index="horizon", variable_name="measure", value_name="value")["measure"].replace(_labels)
+    )
     _chart = (
         alt.Chart(_long)
         .mark_line()
         .encode(
             x=alt.X("horizon:Q", title="steps after intervention"),
             y=alt.Y("value:Q", title="effect ÷ δ"),
-            color=alt.Color("measure:N", title=None),
-            tooltip=["measure", "horizon", alt.Tooltip("value:Q", format=".3f")],
+            color=alt.Color(
+                "alt_measure:N",
+                title=None,
+                sort=list(_labels.values()),
+                legend=alt.Legend(orient="top", direction="vertical", labelLimit=400),
+            ),
+            tooltip=[alt.Tooltip("alt_measure:N", title="measure"), "horizon", alt.Tooltip("value:Q", format=".3f")],
         )
-        .properties(width=700, height=260, title=f"Effect of do(r_{target_actor} += δ)")
+        .properties(width=560, height=260, title=f"Effect of do(r_{target_actor} += δ)")
     )
     _rule = alt.Chart().mark_rule(strokeDash=[4, 4], color="gray").encode(y=alt.datum(1))
+    _rule_label = (
+        alt.Chart()
+        .mark_text(align="right", dy=-6, color="gray", fontSize=11)
+        .encode(x=alt.datum(_long["horizon"].max()), y=alt.datum(1), text=alt.datum("1 = nudge kept intact"))
+    )
     _amp = effect_df["amplification"][-1]
     mo.vstack(
         [
-            _chart + _rule,
+            _chart + _rule + _rule_label,
             mo.md(
                 f"Final amplification: **{_amp:.2f}**. "
                 + ("The nudge grew: this system rewards early advantage." if _amp > 1 else "The nudge decayed: the system absorbs advantage.")
