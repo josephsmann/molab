@@ -241,6 +241,20 @@ def _(mo):
     $T$ is the number of steps. The seed fixes all random draws, so the same
     settings always give the same run.
     """,
+        "Land (section 3): ψ, θ, i, m": r"""
+    One unit of land, with holdings $h_i$ ($\sum_i h_i = 1$), first owned in proportion to starting wealth.
+
+    - **Ground rent** $\psi$: total rent per step is $G = \psi R$. Each actor pays
+      $\min(G/N,\ r_i/2)$; owners collect the total $C$ in proportion to $h_i$.
+    - **Land value tax** $\theta$: a share $\theta$ of $C$ is shared equally instead:
+      $$r_i \leftarrow r_i - \text{paid}_i + \theta\,\frac{C}{N} + (1-\theta)\,C\,h_i$$
+    - **Price** (capitalised after-tax rent, discount rate $i$):
+      $$P = \frac{(1-\theta)\,\psi\,R}{i}$$
+    - **Market** (turnover $m$): buyers bid $m\,\frac{(\text{nw}_i)^{\alpha}}{\sum_j (\text{nw}_j)^{\alpha}}$,
+      capped so nobody spends more than half their cash; everyone sells in proportion to $h_i$;
+      buyers pay $P$ per unit.
+    - **Net worth** $\text{nw}_i = r_i + h_i P$, which sets influence $s_i$ when land is on.
+    """,
         "Measures shown in the charts": r"""
     - **Growth per step** of a quantity $x$ over the run: $\;g = \frac{1}{T} \ln \frac{x(T)}{x(0)}$,
       for total wealth $R$, the median actor's wealth and the poorest actor's wealth.
@@ -288,8 +302,19 @@ def _(np):
 
 @app.cell
 def _(np):
-    def simulate(p, effort_fn, alpha=None, seed=None):
-        """Run the model. Returns dict of arrays: R (T+1, N), E (T, N), S (T, N)."""
+    def simulate(p, effort_fn, alpha=None, seed=None, land=None):
+        """Run the model.
+
+        Returns a dict of arrays: R (T+1, N) produced wealth, H (T+1, N) land
+        holdings, P (T+1,) land price, NW (T+1, N) net worth, E (T, N) effort,
+        S (T, N) successes, G (T,) ground rent paid each step, V (T,) new wealth
+        created each step.
+
+        land: None (no land; the model in sections 1 and 2) or a dict with
+        psi (ground rent per step, as a fraction of total produced wealth),
+        theta (land value tax on ground rent),
+        i (discount rate) and m (fraction of land changing hands each step).
+        """
         _alpha = p["alpha"] if alpha is None else alpha
         _seed = p["seed"] if seed is None else seed
         N, T = p["N"], p["T"]
@@ -299,38 +324,76 @@ def _(np):
         _eps = _rng.normal(0.0, p["sigma"], (T, N))
         _u = _rng.random((T, N))
         _ub = _rng.random((T, N))
+        _has_land = land is not None and land["psi"] > 0
+        # land: one unit in total, first owned in proportion to starting wealth
+        _h = _r / _r.sum() if _has_land else np.zeros(N)
+        if _has_land:
+            _price = (1.0 - land["theta"]) * land["psi"] * _r.sum() / land["i"]
+        else:
+            _price = 0.0
         _R = np.empty((T + 1, N))
-        _R[0] = _r
+        _H = np.empty((T + 1, N))
+        _P = np.empty(T + 1)
+        _R[0], _H[0], _P[0] = _r, _h, _price
         _E = np.empty((T, N))
         _S = np.zeros((T, N), dtype=bool)
+        _G = np.zeros(T)
+        _Vt = np.zeros(T)
         _idx = np.arange(N)
         for _t in range(T):
             _tot = _r.sum()
-            _w = _r**_alpha
+            _nw = _r + _h * _price  # net worth: produced wealth plus land at market price
+            _w = _nw**_alpha
             _s = _w / _w.sum()
             # 1. rent by influence (zero-sum)
             _r = _r - p["rent"] * _r + p["rent"] * _tot * _s
-            # 2. checks and redistribution (zero-sum)
+            # 2. checks and redistribution (zero-sum; land is out of their reach)
             _ex = np.clip(_s - 1.0 / N, 0.0, None)
             _push = p["kappa"] * _ex * (1.0 - _s) ** p["gamma"] * _r
             _tx = p["tau"] * _r
             _r = _r - _push - _tx + (_push.sum() + _tx.sum()) / N
             # 3. effort
-            _e = effort_fn(_r, _s, _alpha, p)
+            _e = effort_fn(_r + _h * _price, _s, _alpha, p)
             _succ = _u[_t] < _e
             # 4. blocking of challengers
-            _leader = int(np.argmax(_r))
+            _leader = int(np.argmax(_r + _h * _price))
             _blocked = (_ub[_t] < p["block"] * _s[_leader]) & (_idx != _leader)
             _succ &= ~_blocked
             # 5. new wealth
             _V = p["jump"] * _tot / N * _succ
-            _r = _r + (1.0 - p["spill"]) * _V + p["spill"] * _V.sum() / N
-            # 6. shocks
+            _Vsum = _V.sum()
+            _r = _r + (1.0 - p["spill"]) * _V + p["spill"] * _Vsum / N
+            _Vt[_t] = _Vsum
+            # 5b. ground rent psi * R: everyone needs an equal plot (1/N) and pays
+            # G/N for it (capped at half their cash, so nobody goes negative).
+            # Owners collect in proportion to holdings; a land value tax theta takes
+            # that share of the rent and divides it equally among everyone.
+            if _has_land:
+                _ground = land["psi"] * _r.sum()
+                _paid = np.minimum(_ground / N, 0.5 * _r)
+                _coll = _paid.sum()
+                _r = _r - _paid + land["theta"] * _coll / N + (1.0 - land["theta"]) * _coll * _h
+                _G[_t] = _coll
+            # 6. shocks (to produced wealth)
             _r = _r * np.exp(_eps[_t] - p["sigma"] ** 2 / 2)
-            _R[_t + 1] = _r
+            # 7. land price and land market
+            if _has_land:
+                # capitalised value: after-tax ground rent per unit of land, divided by the discount rate
+                _price = (1.0 - land["theta"]) * land["psi"] * _r.sum() / land["i"]
+                if _price > 0:
+                    _nw2 = _r + _h * _price
+                    _bw = _nw2**_alpha
+                    _buy = land["m"] * _bw / _bw.sum()
+                    _buy = np.minimum(_buy, 0.5 * _r / _price)  # can't spend more than half your cash
+                    _sell = _buy.sum() * _h  # turnover: everyone sells in proportion to holdings
+                    _dh = _buy - _sell
+                    _h = _h + _dh
+                    _r = _r - _price * _dh
+            _R[_t + 1], _H[_t + 1], _P[_t + 1] = _r, _h, _price
             _E[_t] = _e
             _S[_t] = _succ
-        return {"R": _R, "E": _E, "S": _S}
+        _NW = _R + _H * _P[:, None]
+        return {"R": _R, "H": _H, "P": _P, "NW": _NW, "E": _E, "S": _S, "G": _G, "V": _Vt}
 
     def growth_rates(R):
         """Per-step log growth of total, median and poorest wealth over the run."""
@@ -571,6 +634,205 @@ def _(
 
 @app.cell
 def _(mo):
+    land_psi = mo.ui.slider(0.0, 0.02, step=0.001, value=0.005, label="Ground rent ψ (share of produced wealth per step)")
+    land_theta = mo.ui.slider(0.0, 1.0, step=0.05, value=0.0, label="Land value tax θ")
+    land_i = mo.ui.slider(0.005, 0.1, step=0.005, value=0.02, label="Discount rate i")
+    land_m = mo.ui.slider(0.0, 0.1, step=0.005, value=0.02, label="Land turnover m")
+    mo.vstack(
+        [
+            mo.md(r"""
+    ## 3. Land: wealth you can't make more of
+
+    Innovation can grow produced wealth without limit, but some assets are
+    **fixed in supply**. Land is the classic case: when the economy grows,
+    more land can't be made, so the extra demand goes entirely into its price.
+    Ricardo saw that landowners collect rising rent just because the economy
+    around them grows; Henry George argued that much of the gain from progress
+    ends up capitalised into land values, and proposed taxing land rather than
+    labour. Fred Hirsch generalised the idea to *positional goods*, whose value
+    comes from scarcity relative to others.
+
+    This section adds one unit of land, first owned in proportion to starting
+    wealth. Each step:
+
+    - **Everyone needs land.** Each actor uses an equal plot $1/N$ and pays
+      ground rent for it. Total ground rent is a fixed share $\psi$ of produced
+      wealth, $G = \psi R$, so rent **rises as the economy grows**. Each actor
+      pays $G/N$ (capped at half their cash). Owners collect it in proportion
+      to their holdings $h_i$. Net for actor $i$: about $G\,(h_i - \tfrac1N)$.
+      Landlords gain, tenants pay.
+    - **Land value tax.** A fraction $\theta$ of the rent is taxed and shared
+      equally, so the net transfer shrinks to about $(1-\theta)\,G\,(h_i - \tfrac1N)$.
+    - **Price.** Land is valued as capitalised after-tax rent:
+      $\;P = (1-\theta)\,\psi R / i$. As $R$ grows, so does $P$.
+    - **Market.** A fraction $m$ of all land changes hands each step. Everyone
+      sells in proportion to their holdings; buyers bid in proportion to
+      their influence, $(\text{net worth})^{\alpha}$, spending at most half
+      their cash. With $\alpha > 1$ the rich bid land away from everyone else.
+    - **Net worth** is produced wealth plus land at market price,
+      $r_i + h_i P$, and influence now depends on net worth. Land is a
+      **store of power**: it counts towards influence, but pushback and
+      redistribution only reach produced wealth.
+
+    Land creates no new goods: every unit of ground rent one actor receives,
+    another pays. So compare **produced wealth** (what people can actually
+    consume) with **net worth** (which includes land's paper value).
+    """),
+            mo.hstack([land_psi, land_theta], justify="start"),
+            mo.hstack([land_i, land_m], justify="start"),
+        ]
+    )
+    return land_i, land_m, land_psi, land_theta
+
+
+@app.cell
+def _(land_i, land_m, land_psi, land_theta):
+    land = dict(psi=land_psi.value, theta=land_theta.value, i=land_i.value, m=land_m.value)
+    return (land,)
+
+
+@app.cell
+def _(alt, effort_fn, land, mo, np, params, pl, run, simulate):
+    mo.stop(land["psi"] <= 0, mo.md("_Set ground rent ψ above 0 to switch land on._"))
+    _on = simulate(params, effort_fn, land=land)
+    _off_R = run["R"]
+    _R, _H, _P, _NW = _on["R"], _on["H"], _on["P"], _on["NW"]
+    _t = np.arange(_R.shape[0])
+    _wealth = pl.concat(
+        [
+            pl.DataFrame({"t": _t, "w": np.median(_off_R, 1) / np.median(_off_R[0]), "series": "median, no land"}),
+            pl.DataFrame({"t": _t, "w": np.median(_R, 1) / np.median(_R[0]), "series": "median, with land"}),
+            pl.DataFrame({"t": _t, "w": _off_R.min(1) / _off_R[0].min(), "series": "poorest, no land"}),
+            pl.DataFrame({"t": _t, "w": _R.min(1) / _R[0].min(), "series": "poorest, with land"}),
+        ]
+    )
+    _order = ["median, no land", "median, with land", "poorest, no land", "poorest, with land"]
+    _wchart = (
+        alt.Chart(_wealth)
+        .mark_line()
+        .encode(
+            x=alt.X("t:Q", title="time"),
+            y=alt.Y("w:Q", title="produced wealth relative to t = 0", scale=alt.Scale(type="log")),
+            color=alt.Color(
+                "series:N",
+                title=None,
+                sort=_order,
+                scale=alt.Scale(domain=_order, range=["#4c78a8", "#4c78a8", "#e45756", "#e45756"]),
+                legend=alt.Legend(orient="top", columns=2, labelLimit=200),
+            ),
+            strokeDash=alt.StrokeDash(
+                "series:N", sort=_order, scale=alt.Scale(domain=_order, range=[[4, 3], [1, 0], [4, 3], [1, 0]]), legend=None
+            ),
+            tooltip=["series", "t", alt.Tooltip("w:Q", format=".2f")],
+        )
+        .properties(width=420, height=260, title="Produced wealth: dashed = no land, solid = with land")
+    )
+    _land_val = _H * _P[:, None]
+    _landdf = pl.DataFrame(
+        {
+            "t": _t,
+            "land share of net worth": _land_val.sum(1) / _NW.sum(1),
+            "largest landowner's share of land": _H.max(1),
+            "effective landowners / N": 1.0 / (_H**2).sum(1) / params["N"],
+        }
+    ).unpivot(index="t", variable_name="measure", value_name="value")
+    _lchart = (
+        alt.Chart(_landdf)
+        .mark_line()
+        .encode(
+            x=alt.X("t:Q", title="time"),
+            y=alt.Y("value:Q", title="fraction", scale=alt.Scale(domain=[0, 1])),
+            color=alt.Color("measure:N", title=None, legend=alt.Legend(orient="top", direction="vertical", labelLimit=260)),
+            tooltip=["measure", "t", alt.Tooltip("value:Q", format=".3f")],
+        )
+        .properties(width=420, height=260, title="Who owns the land, and how much it's worth")
+    )
+    _rent_total = _on["G"].sum()
+    _new_total = _on["V"].sum()
+    _tenants = int((_H[-1] < 1.0 / params["N"]).sum())
+    mo.vstack(
+        [
+            mo.hstack([_wchart, _lchart]),
+            mo.md(
+                f"Land price rose **{_P[-1] / _P[0]:.1f}×** over the run while the land itself never changed. "
+                f"Total ground rent paid: **{_rent_total:.1f}**, against **{_new_total:.1f}** of new wealth created by innovation. "
+                f"At the end, **{_tenants} of {params['N']}** actors own less than an equal plot and are net payers of rent; "
+                f"land is **{100 * _land_val[-1].sum() / _NW[-1].sum():.0f}%** of all net worth."
+            ),
+        ]
+    )
+
+
+@app.cell
+def _(mo):
+    run_land = mo.ui.run_button(label="Compare across seeds")
+    land_seeds = mo.ui.slider(2, 12, value=6, label="Seeds to average")
+    mo.vstack(
+        [
+            mo.md(r"""
+    ### Averaged comparison
+
+    One run is noisy. This averages over several seeds and compares three
+    economies at the current settings: **no land**, **land with no tax**, and
+    **land with the land value tax** set by the θ slider. Growth figures are
+    per step, for *produced* wealth, so land's paper value doesn't count.
+    """),
+            mo.hstack([land_seeds, run_land], justify="start"),
+        ]
+    )
+    return land_seeds, run_land
+
+
+@app.cell
+def _(
+    effort_fn,
+    growth_rates,
+    land,
+    land_seeds,
+    mo,
+    np,
+    params,
+    pl,
+    run_land,
+    simulate,
+):
+    mo.stop(not run_land.value, mo.md("_Press **Compare across seeds** to compute._"))
+    _cases = {
+        "no land": None,
+        "land, no tax (θ = 0)": {**land, "theta": 0.0},
+        f"land, tax θ = {land['theta']:.2f}": land,
+    }
+    _rows = []
+    for _name, _ld in _cases.items():
+        _acc = []
+        for _sd in range(land_seeds.value):
+            _o = simulate(params, effort_fn, seed=params["seed"] + _sd, land=_ld)
+            _g = growth_rates(_o["R"])
+            if _ld is None or _ld["psi"] <= 0:
+                _ls, _el, _top = 0.0, float("nan"), float("nan")
+            else:
+                _lv = (_o["H"][-1] * _o["P"][-1]).sum()
+                _ls = _lv / _o["NW"][-1].sum()
+                _el = 1.0 / (_o["H"][-1] ** 2).sum() / params["N"]
+                _top = _o["H"][-1].max()
+            _acc.append([_g["total"], _g["median"], _g["poorest"], _ls, _el, _top])
+        _m = np.array(_acc, dtype=float).mean(axis=0)
+        _rows.append(
+            {
+                "economy": _name,
+                "total growth %": round(100 * _m[0], 3),
+                "median growth %": round(100 * _m[1], 3),
+                "poorest growth %": round(100 * _m[2], 3),
+                "land share of net worth": round(_m[3], 3),
+                "effective landowners / N": None if np.isnan(_m[4]) else round(_m[4], 3),
+                "largest landowner's share": None if np.isnan(_m[5]) else round(_m[5], 3),
+            }
+        )
+    mo.ui.table(pl.DataFrame(_rows), selection=None)
+
+
+@app.cell
+def _(mo):
     mo.md(r"""
     ## Things to try
 
@@ -593,6 +855,16 @@ def _(mo):
     - **Spillover.** With high $\phi$, innovators keep little, so in reality
       effort would fall. The fixed rule ignores that, which is one reason
       to build the best-response rule next.
+
+    - **Land and the poorest.** In section 3, raise ground rent ψ and watch
+      the poorest actor's produced wealth fall behind its no-land twin: tenants
+      pay rent that grows with the economy, to landlords who did nothing new.
+    - **Land as a store of power.** Set $\alpha = 1.5$ and run the land
+      comparison. Land concentrates (fewer effective landowners), because the
+      rich outbid everyone and pushback can't reach land. Median growth drops.
+    - **Henry George's remedy.** Raise the land value tax θ and rerun. Land
+      prices fall (rent is capitalised after tax), land's share of net worth
+      shrinks, and the median and poorest recover, with no tax on innovation.
 
     ## Next: the best-response rule
 
