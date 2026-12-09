@@ -165,6 +165,103 @@ def _(mo):
 
 
 @app.cell
+def _(mo):
+    _items = {
+        "Returns to power α": r"""
+    Bends influence away from proportional:
+    $$s_i = \frac{r_i^{\alpha}}{\sum_j r_j^{\alpha}}$$
+    It also sets the incentive in the effort rule, through the factor $\alpha^{\mu}$.
+    **Raising it:** big actors capture more rent, *and* everyone tries harder.
+    At $\alpha = 1$, $s_i$ equals the plain resource share $r_i / R$.
+    """,
+        "Rent rate ρ": r"""
+    A fraction $\rho$ of everyone's resources is pooled and handed back by influence share:
+    $$r_i \leftarrow (1 - \rho)\, r_i + \rho\, R\, s_i$$
+    Zero-sum: it moves wealth, never creates it. Net gain for actor $i$ is
+    $\rho R\,(s_i - r_i/R)$, positive only for actors whose influence exceeds their resources.
+    **Raising it:** returns to power act faster.
+    """,
+        "Accountability κ": r"""
+    Pushback on any actor whose influence share is above equal:
+    $$P_i = \kappa\, \max\!\left(s_i - \tfrac{1}{N},\, 0\right) (1 - s_i)^{\gamma}\, r_i$$
+    The pushback is pooled and shared equally:
+    $$r_i \leftarrow r_i - P_i + \frac{1}{N}\sum_j P_j$$
+    **Raising it:** dominant actors are pulled back toward the pack, which keeps
+    the race open and stops discouragement from setting in.
+    """,
+        "Capture γ": r"""
+    Lets a dominant actor escape pushback, through the factor $(1 - s_i)^{\gamma}$ in $P_i$
+    above. The *effective* accountability facing an actor with influence share $s$ is
+    $$\kappa_{\text{eff}}(s) = \kappa\,(1 - s)^{\gamma}$$
+    $\gamma = 0$: checks apply equally to everyone. Large $\gamma$: checks fade as an actor
+    grows, so the biggest are the least accountable.
+    **Raising it:** creates a tipping point; past it, the leader locks in.
+    """,
+        "Redistribution τ": r"""
+    A flat tax, pooled and shared equally:
+    $$X_i = \tau\, r_i, \qquad r_i \leftarrow r_i - X_i + \frac{1}{N}\sum_j X_j$$
+    **Raising it:** flattens wealth whatever the influence shares are.
+    """,
+        "Effort: base rate η, incentive μ, discouragement d, complacency c": r"""
+    Each step, actor $i$ innovates with probability $e_i$ (capped at 1). For every actor
+    except the leader:
+    $$e_i = \eta\, \alpha^{\mu}\, e^{-d\,\text{gap}_i}, \qquad \text{gap}_i = \ln\frac{r_{\max}}{r_i}$$
+    For the leader:
+    $$e_{\text{leader}} = \eta\, \alpha^{\mu}\, e^{-c\,\text{lead}}, \qquad \text{lead} = \ln\frac{r_{(1)}}{r_{(2)}}$$
+    where $r_{(1)}, r_{(2)}$ are the largest and second-largest resources.
+
+    - $\eta$: innovation rate when $\alpha = 1$ and no one is behind.
+    - $\mu$: how strongly effort responds to $\alpha$; $\mu = 0$ switches the incentive off.
+    - $d$: how fast laggards give up as they fall behind.
+    - $c$: how fast a comfortable leader stops trying.
+    """,
+        "Incumbent blocking b": r"""
+    Each successful innovation by a non-leader is blocked with probability
+    $$\Pr(\text{blocked}) = b\, s_{\text{leader}}$$
+    so the more dominant the leader, the more challengers it suppresses.
+    The leader's own innovations are never blocked.
+    """,
+        "Innovation size J and spillover φ": r"""
+    A successful (unblocked) innovation creates new wealth
+    $$V_i = J\, \frac{R}{N}$$
+    a fixed fraction of the *average* actor's wealth, so a small actor's breakthrough
+    is a big jump for it. The innovator keeps $(1 - \phi)$; the rest is shared equally:
+    $$r_i \leftarrow r_i + (1 - \phi)\, V_i + \frac{\phi}{N} \sum_j V_j$$
+    This is the only step that changes total wealth $R$.
+    """,
+        "Noise σ": r"""
+    Mean-preserving multiplicative shocks:
+    $$r_i \leftarrow r_i\, e^{\varepsilon_i - \sigma^2/2}, \qquad \varepsilon_i \sim \mathcal N(0, \sigma^2)$$
+    The $-\sigma^2/2$ makes $E[e^{\varepsilon_i - \sigma^2/2}] = 1$, so luck adds
+    variation without growing the economy on average.
+    """,
+        "Actors N, time steps T, seed": r"""
+    $N$ actors start with resources drawn from a lognormal distribution
+    ($\ln r_i \sim \mathcal N(0, 0.3^2)$), rescaled so the average is 1.
+    $T$ is the number of steps. The seed fixes all random draws, so the same
+    settings always give the same run.
+    """,
+        "Measures shown in the charts": r"""
+    - **Growth per step** of a quantity $x$ over the run: $\;g = \frac{1}{T} \ln \frac{x(T)}{x(0)}$,
+      for total wealth $R$, the median actor's wealth and the poorest actor's wealth.
+    - **Effective number of actors**: $\;N_{\text{eff}} = 1 \big/ \sum_i p_i^2$, with resource
+      shares $p_i = r_i / R$. Equals $N$ when equal, 1 under monopoly.
+    - **Innovation rate**: the fraction of actors whose innovation succeeds in a step,
+      averaged over a 20-step window.
+    - **Wealth relative to $t = 0$**: each series divided by its own starting value.
+      The "richest" and "poorest" lines follow whoever holds that rank at each step,
+      not one fixed actor.
+    """,
+    }
+    mo.vstack(
+        [
+            mo.md("### Formulas for every term"),
+            mo.accordion({_k: mo.md(_v) for _k, _v in _items.items()}, multiple=True),
+        ]
+    )
+
+
+@app.cell
 def _(np):
     def effort_fixed(r, s, alpha, p):
         """Fixed rule: e_i = eta * alpha^mu * exp(-d * gap_i); leader uses complacency instead.
