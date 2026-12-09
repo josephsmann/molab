@@ -82,6 +82,13 @@ def _(mo):
       $\text{lead} = \ln(r_{(1)}/r_{(2)})$ is its margin over the runner-up.
       A comfortable monopolist has little reason to innovate.
 
+    **3b. Risk.** Effort $e_i$ is the chance of *attempting*. An attempt costs
+    $k\,R/N$ (a fraction $k$ of the average actor's wealth), paid whether or not
+    it works, and is only possible if that cost is at most half the actor's
+    cash. It succeeds with probability $q$. The expected payoff of an attempt,
+    in units of average wealth, is $qJ - k$ (before spillover). With $q = 1$
+    and $k = 0$, innovation is free and certain, as in the first version.
+
     **4. Blocking.** A challenger's success is blocked with probability
     $b\, s_{\text{leader}}$: a dominant incumbent can buy out, sue or regulate
     away new entrants.
@@ -120,6 +127,8 @@ def _(mo):
     jump = mo.ui.slider(0.0, 2.0, step=0.05, value=0.5, label="Innovation size J")
     spill = mo.ui.slider(0.0, 1.0, step=0.05, value=0.3, label="Spillover φ")
     block = mo.ui.slider(0.0, 1.0, step=0.05, value=0.0, label="Incumbent blocking b")
+    q_success = mo.ui.slider(0.05, 1.0, step=0.05, value=1.0, label="Success probability q")
+    attempt_cost = mo.ui.slider(0.0, 1.0, step=0.05, value=0.0, label="Attempt cost k")
     # run
     sigma = mo.ui.slider(0.0, 0.3, step=0.01, value=0.05, label="Noise σ")
     steps = mo.ui.slider(50, 600, step=50, value=300, label="Time steps T")
@@ -138,13 +147,14 @@ def _(mo):
             mo.hstack([effort_rule], justify="start"),
             mo.hstack([eta, mu, jump], justify="start"),
             mo.hstack([disc, compl, spill], justify="start"),
-            mo.hstack([block], justify="start"),
+            mo.hstack([block, q_success, attempt_cost], justify="start"),
             mo.md("**Run**"),
             mo.hstack([sigma, steps, seed], justify="start"),
         ]
     )
     return (
         alpha,
+        attempt_cost,
         block,
         compl,
         disc,
@@ -155,6 +165,7 @@ def _(mo):
         kappa,
         mu,
         n_actors,
+        q_success,
         rent,
         seed,
         sigma,
@@ -214,6 +225,17 @@ def _(mo):
     - $\mu$: how strongly effort responds to $\alpha$; $\mu = 0$ switches the incentive off.
     - $d$: how fast laggards give up as they fall behind.
     - $c$: how fast a comfortable leader stops trying.
+    """,
+        "Risk: success probability q and attempt cost k": r"""
+    Each step, actor $i$ attempts with probability $e_i$, but only if it can afford to:
+    $$\text{cost} = k\,\frac{R}{N} \le \tfrac12\, r_i$$
+    The cost is paid on every attempt. The attempt succeeds with probability $q$:
+    $$r_i \leftarrow r_i - k\,\tfrac{R}{N}\,\mathbb 1[\text{attempt}], \qquad
+    \Pr(\text{success} \mid \text{attempt}) = q$$
+    Expected value of one attempt, in units of average wealth: $qJ - k$
+    (the innovator keeps $(1-\phi)$ of the $qJ$). The fixed effort rule ignores
+    this, so with $qJ < k$ actors keep making losing bets; a best-response rule
+    would stop them.
     """,
         "Incumbent blocking b": r"""
     Each successful innovation by a non-leader is blocked with probability
@@ -324,6 +346,7 @@ def _(np):
         _eps = _rng.normal(0.0, p["sigma"], (T, N))
         _u = _rng.random((T, N))
         _ub = _rng.random((T, N))
+        _uq = _rng.random((T, N))  # drawn last, so runs with q = 1 match earlier versions exactly
         _has_land = land is not None and land["psi"] > 0
         # land: one unit in total, first owned in proportion to starting wealth
         _h = _r / _r.sum() if _has_land else np.zeros(N)
@@ -352,9 +375,13 @@ def _(np):
             _push = p["kappa"] * _ex * (1.0 - _s) ** p["gamma"] * _r
             _tx = p["tau"] * _r
             _r = _r - _push - _tx + (_push.sum() + _tx.sum()) / N
-            # 3. effort
+            # 3. effort: attempt with probability e_i, if the attempt is affordable
             _e = effort_fn(_r + _h * _price, _s, _alpha, p)
-            _succ = _u[_t] < _e
+            _cost = p.get("cost", 0.0) * _tot / N
+            _afford = _cost <= 0.5 * _r
+            _attempt = (_u[_t] < _e) & _afford
+            _r = _r - _cost * _attempt  # the cost is spent whether or not it works
+            _succ = _attempt & (_uq[_t] < p.get("q", 1.0))
             # 4. blocking of challengers
             _leader = int(np.argmax(_r + _h * _price))
             _blocked = (_ub[_t] < p["block"] * _s[_leader]) & (_idx != _leader)
@@ -415,6 +442,7 @@ def _(np):
 def _(
     EFFORT_RULES,
     alpha,
+    attempt_cost,
     block,
     compl,
     disc,
@@ -425,6 +453,7 @@ def _(
     kappa,
     mu,
     n_actors,
+    q_success,
     rent,
     seed,
     sigma,
@@ -447,6 +476,8 @@ def _(
         jump=jump.value,
         spill=spill.value,
         block=block.value,
+        q=q_success.value,
+        cost=attempt_cost.value,
         sigma=sigma.value,
         seed=int(seed.value),
     )
@@ -856,6 +887,13 @@ def _(mo):
       effort would fall. The fixed rule ignores that, which is one reason
       to build the best-response rule next.
 
+    - **The cost of risk.** Set $q = 0.5$ and $k = 0.1$ and rerun the sweep.
+      Growth roughly halves and the benefit of high $\alpha$ shrinks. The poorest
+      suffer most: higher $\alpha$ pushes everyone to try harder, failures cost
+      the same for rich and poor, and the poor run out of cash to try at all.
+      Now set $k = 0.3$: with $qJ < k$ every attempt loses money on average,
+      and the fixed rule makes things *worse* the more it motivates. That is the
+      case for the best-response rule.
     - **Land and the poorest.** In section 3, raise ground rent ψ and watch
       the poorest actor's produced wealth fall behind its no-land twin: tenants
       pay rent that grows with the economy, to landlords who did nothing new.
