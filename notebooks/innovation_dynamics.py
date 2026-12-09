@@ -58,7 +58,7 @@ def _(mo):
     $s_i = r_i^{\alpha} / \sum_j r_j^{\alpha}$, as before. A fraction $\rho$ of
     everyone's resources is collected and handed out by influence:
     $$
-    r_i \leftarrow r_i - \rho\, r_i + \rho\, R\, s_i
+    r_i \leftarrow (1 - \rho)\, r_i + \rho\, R\, s_i
     $$
     At $\alpha = 1$ this changes nothing; above 1 it moves wealth to the big.
 
