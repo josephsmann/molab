@@ -37,7 +37,7 @@ def _(mo):
     mo.md(r"""
     ## First, make a 3D recording
 
-    Pick a frame on the track, then drag the elbow or the hand. The left picture sets left, right, up and down.
+    Pick a frame on the track, then drag the elbow or the hand. The first picture sets left, right, up and down.
     The one from above sets near and far. Each segment keeps its length, so the third direction follows by itself.
 
     The third picture shows the same arm in 3D: **drag it to turn it**. On the wall behind the arm hangs the flat picture that the camera takes.
@@ -762,7 +762,7 @@ def _(ARM_CSS, SWING, anywidget, traitlets):
               el("circle", { r: 9, class: "grip", tabindex: 0, role: "button", "aria-label": `Drag the ${name}, ${v ? "from above" : "camera's view"}` }, g));
             return { ...view, svg, g, spot, dots, path, limb, grips };
           });
-          const scene = makeScene(box, { W: SIZE, H: SIZE + TOP, scale: 1.75, yaw: 40, climb: 20 });
+          const scene = makeScene(box, { W: SIZE, H: SIZE + TOP, scale: 1.75, yaw: -40, climb: 20 });
           const caption = root.appendChild(document.createElement("div"));
           caption.className = "caption";
 
@@ -1057,7 +1057,7 @@ def _(ARM_CSS, anywidget, traitlets):
         function render({ model, el: root }) {
           let now = 32;
           root.classList.add("arm3d");
-          const scene = makeScene(root, { W: 460, H: 380, scale: 2.15, yaw: 40, climb: 20 });
+          const scene = makeScene(root, { W: 460, H: 380, scale: 2.15, yaw: -40, climb: 20 });
           const caption = root.appendChild(document.createElement("div"));
           caption.className = "caption";
           const button = makeBar(root);
@@ -1065,7 +1065,7 @@ def _(ARM_CSS, anywidget, traitlets):
           button("Camera's view", () => scene.look(0, 0));
           button("From the side", () => scene.look(90, 0));
           button("From above", () => scene.look(0, 90));
-          button("At an angle", () => scene.look(40, 20));
+          button("At an angle", () => scene.look(-40, 20));
           const track = makeTrack(root, (frame) => { if (frame !== null) { stop(); now = frame; draw(); } });
           track.svg.onkeydown = (e) => {
             const step = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1 }[e.key];
