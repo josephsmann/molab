@@ -1085,7 +1085,7 @@ def _(ARM_CSS, anywidget, traitlets):
               flat: kind === "picked",
             }));
             scene.show(arms, model.get("dots"));
-            caption.textContent = `Frame ${Math.round(now)}. On the wall: the camera's flat picture, which is all the model gets.`;
+            caption.textContent = `Frame ${Math.round(now)}. All the model gets: the camera's flat picture on the wall${model.get("dots").length > 1 ? ", and the second camera's on the floor" : ""}.`;
             track.show(now);
           }
           model.on("change:arms", draw);
