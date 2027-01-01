@@ -37,7 +37,7 @@ def _(mo):
     mo.md(r"""
     ## 1. One frame: guess the pose, compare the picture
 
-    Two angles are all there is to know about the arm. Going **forward**, from angles to dots, is easy:
+    Two angles are all there is to know about the arm. Going **forward**, from angles to dots, is easy.
     """)
 
 
@@ -149,7 +149,7 @@ def _(mo):
 
     $$\begin{aligned} \text{cost} = \;& \sum_{\text{dots}} \left(\frac{\text{miss}}{\text{noise}}\right)^2 \\ &+ \sum_{\text{joints, frames}} \left(\frac{\text{acceleration}}{\text{expected acceleration}}\right)^2 \end{aligned}$$
 
-    All 60 frames are solved together, 120 angles at once:
+    All 60 frames are solved together, 120 angles at once.
     """)
 
 
