@@ -2,8 +2,10 @@
 # requires-python = ">=3.11"
 # dependencies = [
 #     "altair>=6.0",
+#     "anywidget>=0.9",
 #     "marimo>=0.26.0",
 #     "numpy>=2.0",
+#     "traitlets>=5.14",
 # ]
 # ///
 
@@ -22,7 +24,7 @@ def _(mo):
     each with a noisy dot for the elbow and one for the hand.
     **Which motion most likely made those dots?**
 
-    We made the recording ourselves, so here, unlike in real life, we can check the answer.
+    You make the recording yourself, so here, unlike in real life, you can check the answer.
     Each part adds one idea and asks you to predict before you look.
     """)
 
@@ -30,6 +32,41 @@ def _(mo):
 @app.cell(hide_code=True)
 def _(small):
     small
+
+
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
+    ## First, make a recording
+
+    Draw how the two angles change over the two seconds. It starts with a swing, and you can make it any motion you like.
+
+    - **Pose the arm:** pick a frame with the slider, then drag the hand or the elbow.
+    - **Shape the curves:** click a curve's panel to add a pose, and drag its points up, down or sideways.
+
+    The arm glides from each pose to the next, and the shoulder stays in place. When you let go, a pretend camera
+    records the motion, with noise in every dot.
+    """)
+
+
+@app.cell(hide_code=True)
+def _(draw):
+    draw
+
+
+@app.cell(hide_code=True)
+def _(mo, noise, save_recording, take):
+    mo.vstack(
+        [
+            mo.hstack([noise, take], justify="start", gap=2, wrap=True),
+            mo.md("<small>Each recording number is the same motion filmed again, with new noise.</small>"),
+            save_recording,
+            mo.md(
+                "Parts 2 to 4 work on this recording. Their answers describe the swing it starts with, "
+                "so a motion of your own may behave differently."
+            ),
+        ]
+    )
 
 
 @app.cell(hide_code=True)
@@ -535,37 +572,60 @@ def _(mo):
 def _(mo):
     mo.md(r"""
     ---
-    Below is the plumbing: the swing itself, the sliders and the charts. None of it is needed to follow the ideas.
+    Below is the plumbing: the motion and its noise, the sliders, the charts and the drawing widget. None of it is needed to follow the ideas.
     """)
 
 
 @app.cell
 def _():
     import altair as alt
+    import anywidget
     import marimo as mo
     import numpy as np
+    import traitlets
 
-    return alt, mo, np
+    return alt, anywidget, mo, np, traitlets
 
 
 @app.cell
-def _(np, place):
+def _(draw, motion_from, np):
     DT, FRAMES = 1 / 30, 60
     CHEST = np.array([8.0, -15.0])  # where a tracker puts a hand that it can't see
 
-    # the true swing: back, through, and follow through
-    _u = np.linspace(0, 1, FRAMES)
-    _ramp = lambda middle, width: 1 / (1 + np.exp(-(_u - middle) / width))
-    truth = np.radians(
-        np.stack(
-            [
-                -100 - 55 * _ramp(0.22, 0.05) + 150 * _ramp(0.52, 0.045),
-                30 + 75 * _ramp(0.25, 0.05) - 85 * _ramp(0.58, 0.035) + 60 * _ramp(0.8, 0.05),
-            ],
-            axis=1,
-        )
-    )
+    truth = np.radians(motion_from(draw.value["poses"], FRAMES))  # the motion drawn at the top
+    return CHEST, DT, FRAMES, truth
 
+
+@app.cell
+def _(np):
+    def motion_from(poses, frames):
+        """A smooth curve through the poses [frame, shoulder, elbow], in degrees. It never swings past a pose."""
+        poses = np.array(poses, dtype=float)
+        at, angle = poses[:, 0], poses[:, 1:]
+        gap = np.diff(at)[:, None]
+        climb = np.diff(angle, axis=0) / gap
+
+        # how fast each joint turns as it passes each pose: not at all where it turns back
+        before, after = climb[:-1], climb[1:]
+        same_way = before * after > 0
+        between = np.where(same_way, 2 * before * after / np.where(same_way, before + after, 1), 0)
+        speed = np.concatenate([climb[:1], between, climb[-1:]])
+
+        t = np.arange(frames)
+        k = np.clip(np.searchsorted(at, t, side="right") - 1, 0, len(at) - 2)  # the pose before each frame
+        u = ((t - at[k]) / gap[k, 0])[:, None]
+        return (
+            angle[k] * (1 + 2 * u) * (1 - u) ** 2
+            + gap[k] * speed[k] * u * (1 - u) ** 2
+            + angle[k + 1] * u**2 * (3 - 2 * u)
+            + gap[k] * speed[k + 1] * u**2 * (u - 1)
+        )
+
+    return (motion_from,)
+
+
+@app.cell
+def _(FRAMES, np, place, truth):
     def record(noise, take):
         """The dots a camera would report: the true positions plus noise."""
         return place(truth) + np.random.default_rng(take).normal(0, noise, (FRAMES, 4))
@@ -574,20 +634,43 @@ def _(np, place):
         """Typical error of the joint angles against the truth, in degrees."""
         return np.degrees(np.sqrt(np.mean((motion - truth)[frames] ** 2)))
 
-    return CHEST, DT, error, record, truth
+    return error, record
 
 
 @app.cell
-def _(accel, fit_recording, noise, record, take):
-    dots = record(noise.value, take.value)
+def _(accel, dots, fit_recording, noise):
     whole = fit_recording(dots, noise.value, accel.value)
     alone = fit_recording(dots, noise.value, 1e6)  # any motion allowed, so only the dots count
-    return alone, dots, whole
+    return alone, whole
 
 
 @app.cell
-def _(record):
-    one_frame = record(3.0, 5)[33]
+def _(noise, record, take):
+    dots = record(noise.value, take.value)
+    return (dots,)
+
+
+@app.cell(hide_code=True)
+def _(dots, draw):
+    # show the dots in the drawing, with the poses they were filmed from
+    draw.widget.recording = {"poses": draw.value["poses"], "dots": dots.round(1).tolist()}
+
+
+@app.cell(hide_code=True)
+def _(DT, dots, mo, np, truth):
+    _table = np.column_stack([np.arange(len(dots)), np.arange(len(dots)) * DT, dots, np.degrees(truth)])
+    _names = "frame,seconds,elbow_x_cm,elbow_y_cm,hand_x_cm,hand_y_cm,true_shoulder_deg,true_elbow_deg"
+    _rows = [f"{int(row[0])}," + ",".join(f"{x:.3f}" for x in row[1:]) for row in _table]
+    save_recording = mo.download(
+        "\n".join([_names, *_rows]).encode(), filename="arm_recording.csv", mimetype="text/csv", label="Download the data"
+    )
+    return (save_recording,)
+
+
+@app.cell
+def _(np, place):
+    # part 1 keeps to a frame of its own, whatever motion is drawn
+    one_frame = place(np.radians([-50, 75])) + np.random.default_rng(5).normal(0, 3, (60, 4))[33]
     return (one_frame,)
 
 
@@ -832,6 +915,354 @@ def _(FORE, UPPER, alt, miss_of, np, small):
         ).properties(usermeta=no_menu)
 
     return angle_chart, arm_chart, fit_width, miss_map, no_menu
+
+
+@app.cell(hide_code=True)
+def _(DrawMotion, mo):
+    draw = mo.ui.anywidget(DrawMotion())
+    return (draw,)
+
+
+@app.cell(hide_code=True)
+def _(anywidget, traitlets):
+    # each pose: the frame, then the shoulder and the elbow in degrees
+    SWING = [[0, -100, 30], [7, -105, 35], [22, -147, 100], [31, -75, 90], [40, -9, 30], [59, -5, 80]]
+
+    class DrawMotion(anywidget.AnyWidget):
+        """Draws a motion as a few poses, and shows the dots that the camera saw."""
+
+        poses = traitlets.List(SWING).tag(sync=True)
+        swing = traitlets.List(SWING).tag(sync=True)
+        recording = traitlets.Dict({}).tag(sync=True)
+        _esm = r"""
+        const UPPER = 30, FORE = 25, LAST = 59, GAP = 2;
+        const RANGE = [[-180, 90], [0, 150]]; // degrees: shoulder, elbow
+        const rad = Math.PI / 180;
+        const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+
+        // the smooth curve through the poses; motion_from does the same in Python
+        function at(poses, frame) {
+          const n = poses.length;
+          let k = 0;
+          while (k < n - 2 && frame >= poses[k + 1][0]) k++;
+          const climb = (i, j) => (poses[i + 1][j] - poses[i][j]) / (poses[i + 1][0] - poses[i][0]);
+          const slope = (i, j) => {
+            if (i === 0) return climb(0, j);
+            if (i === n - 1) return climb(n - 2, j);
+            const a = climb(i - 1, j), b = climb(i, j);
+            return a * b > 0 ? (2 * a * b) / (a + b) : 0;
+          };
+          const h = poses[k + 1][0] - poses[k][0], u = (frame - poses[k][0]) / h;
+          return [1, 2].map((j) =>
+            poses[k][j] * (1 + 2 * u) * (1 - u) ** 2 + h * slope(k, j) * u * (1 - u) ** 2 +
+            poses[k + 1][j] * u * u * (3 - 2 * u) + h * slope(k + 1, j) * u * u * (u - 1));
+        }
+
+        function place([shoulder, elbow]) {
+          const s = shoulder * rad, both = (shoulder + elbow) * rad;
+          const ex = UPPER * Math.cos(s), ey = UPPER * Math.sin(s);
+          return [ex, ey, ex + FORE * Math.cos(both), ey + FORE * Math.sin(both)];
+        }
+
+        // an angle can be written many ways, 360 degrees apart: take the one the shoulder can reach
+        const reachable = (s) => clamp(((((s + 45 + 180) % 360) + 360) % 360) - 180 - 45, ...RANGE[0]);
+
+        function poseForHand(x, y) {
+          const r = clamp(Math.hypot(x, y), 1, UPPER + FORE);
+          const c = (r * r - UPPER ** 2 - FORE ** 2) / (2 * UPPER * FORE);
+          const e = clamp(Math.acos(clamp(c, -1, 1)) / rad, ...RANGE[1]);
+          const lean = Math.atan2(FORE * Math.sin(e * rad), UPPER + FORE * Math.cos(e * rad));
+          return [reachable((Math.atan2(y, x) - lean) / rad), e];
+        }
+
+        function el(tag, attrs, parent, text) {
+          const node = document.createElementNS("http://www.w3.org/2000/svg", tag);
+          for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v);
+          if (text !== undefined) node.textContent = text;
+          if (parent) parent.appendChild(node);
+          return node;
+        }
+
+        function render({ model, el: root }) {
+          let poses = structuredClone(model.get("poses"));
+          let now = poses.length > 3 ? poses[2][0] : 0; // the frame on show
+          let playing = 0;
+
+          root.classList.add("draw-motion");
+          const box = root.appendChild(document.createElement("div"));
+          box.className = "panels";
+          const SIZE = 300, scale = SIZE / 124;
+          const arm = el("svg", { viewBox: `0 0 ${SIZE} ${SIZE}`, class: "arm", role: "group", "aria-label": "The arm" }, box);
+          const W = 440, H = 300, LEFT = 40, RIGHT = 10, TALL = 104, TOPS = [22, 168];
+          const curves = el("svg", { viewBox: `0 0 ${W} ${H}`, class: "curves", role: "group", "aria-label": "The two angles over time" }, box);
+          const px = (x) => SIZE / 2 + x * scale, py = (y) => SIZE / 2 - y * scale;
+          const fx = (f) => LEFT + (f / LAST) * (W - LEFT - RIGHT);
+          const ay = (j, a) => TOPS[j] + TALL * (1 - (a - RANGE[j][0]) / (RANGE[j][1] - RANGE[j][0]));
+
+          // the parts that stay the same
+          el("circle", { cx: px(0), cy: py(0), r: (UPPER + FORE) * scale, class: "reach" }, arm);
+          const dotLayer = el("g", {}, arm);
+          const path = el("path", { class: "path" }, arm);
+          const limb = el("path", { class: "limb" }, arm);
+          el("circle", { cx: px(0), cy: py(0), r: 5, class: "pin" }, arm);
+          const seen = [0, 1].map(() => el("circle", { r: 7, class: "seen" }, arm));
+          const grips = ["elbow", "hand"].map((name) => {
+            const g = el("circle", { r: 9, class: "grip", tabindex: 0, role: "button", "aria-label": `Drag the ${name}` }, arm);
+            el("title", {}, g, `Drag the ${name}`);
+            return g;
+          });
+          const caption = el("text", { x: SIZE / 2, y: SIZE - 4, class: "label", "text-anchor": "middle" }, arm);
+
+          const TITLES = ["shoulder, degrees (−90 hangs down)", "elbow, degrees (0 is straight)"];
+          const TICKS = [[-180, -90, 0, 90], [0, 50, 100, 150]];
+          const lines = [0, 1].map((j) => {
+            el("text", { x: LEFT, y: TOPS[j] - 8, class: "label" }, curves, TITLES[j]);
+            for (const a of TICKS[j]) {
+              el("line", { x1: LEFT, x2: W - RIGHT, y1: ay(j, a), y2: ay(j, a), class: "grid" }, curves);
+              el("text", { x: LEFT - 6, y: ay(j, a) + 4, class: "tick", "text-anchor": "end" }, curves, String(a).replace("-", "−"));
+            }
+            return el("path", { class: "line" }, curves);
+          });
+          for (const f of [0, 10, 20, 30, 40, 50]) el("text", { x: fx(f), y: H - 12, class: "tick", "text-anchor": "middle" }, curves, f);
+          el("text", { x: W - RIGHT, y: H - 12, class: "tick", "text-anchor": "end" }, curves, "frame");
+          const cursor = el("line", { y1: TOPS[0], y2: TOPS[1] + TALL, class: "cursor" }, curves);
+          const pads = [0, 1].map((j) =>
+            el("rect", { x: LEFT, y: TOPS[j], width: W - LEFT - RIGHT, height: TALL, class: "pad" }, curves));
+          const pointLayer = el("g", {}, curves);
+
+          const bar = root.appendChild(document.createElement("div"));
+          bar.className = "bar";
+          const button = (text, action) => {
+            const b = bar.appendChild(document.createElement("button"));
+            b.textContent = text;
+            b.type = "button";
+            b.onclick = action;
+            return b;
+          };
+          const play = button("Play", () => (playing ? stop() : start()));
+          const scrub = bar.appendChild(document.createElement("input"));
+          Object.assign(scrub, { type: "range", min: 0, max: LAST, step: 1 });
+          scrub.setAttribute("aria-label", "frame on show");
+          scrub.oninput = () => { stop(); now = +scrub.value; draw(); };
+          const remove = button("Remove this pose", () => {
+            const i = chosen();
+            if (i > 0 && i < poses.length - 1) { poses.splice(i, 1); send(); }
+          });
+          button("Start empty", () => { stop(); poses = [[0, -90, 20], [LAST, -90, 20]]; now = 0; send(); });
+          button("Back to the swing", () => { stop(); poses = structuredClone(model.get("swing")); now = poses[2][0]; send(); });
+
+          const chosen = () => poses.findIndex((p) => p[0] === Math.round(now));
+          const tidy = (p) => [p[0], ...[1, 2].map((j) => Math.round(clamp(p[j], ...RANGE[j - 1])))];
+
+          // the pose at a frame: the one there, a close neighbor, or a new one on the curve
+          function poseAt(frame) {
+            frame = Math.round(clamp(frame, 0, LAST));
+            let i = poses.findIndex((p) => Math.abs(p[0] - frame) < GAP);
+            if (i < 0) {
+              i = poses.findIndex((p) => p[0] > frame);
+              poses.splice(i, 0, tidy([frame, ...at(poses, frame)]));
+            }
+            now = poses[i][0];
+            return poses[i]; // the pose itself, so a drag keeps hold of it
+          }
+
+          function send() {
+            poses = poses.map(tidy);
+            model.set("poses", structuredClone(poses));
+            model.save_changes();
+            draw();
+          }
+
+          function draw() {
+            const pose = at(poses, now), p = place(pose), f = Math.round(now);
+            limb.setAttribute("d", `M${px(0)},${py(0)}L${px(p[0])},${py(p[1])}L${px(p[2])},${py(p[3])}`);
+            grips.forEach((g, i) => { g.setAttribute("cx", px(p[2 * i])); g.setAttribute("cy", py(p[2 * i + 1])); });
+            const steps = Array.from({ length: 2 * LAST + 1 }, (_, i) => i / 2);
+            const way = steps.map((t) => place(at(poses, t)));
+            path.setAttribute("d", "M" + way.map((q) => `${px(q[2]).toFixed(1)},${py(q[3]).toFixed(1)}`).join("L"));
+            lines.forEach((line, j) =>
+              line.setAttribute("d", "M" + steps.map((t) => `${fx(t).toFixed(1)},${ay(j, at(poses, t)[j]).toFixed(1)}`).join("L")));
+            cursor.setAttribute("x1", fx(now));
+            cursor.setAttribute("x2", fx(now));
+            caption.textContent = `frame ${f}: shoulder ${Math.round(pose[0])}°, elbow ${Math.round(pose[1])}°`.replace("-", "−");
+            scrub.value = f;
+            const i = chosen();
+            remove.disabled = !(i > 0 && i < poses.length - 1);
+
+            // the noisy dots, hidden while they belong to an older motion
+            const { poses: of, dots } = model.get("recording");
+            const fresh = dots && JSON.stringify(of) === JSON.stringify(poses);
+            dotLayer.style.display = fresh ? "" : "none";
+            seen.forEach((ring, k) => {
+              ring.style.display = fresh ? "" : "none";
+              if (!fresh) return;
+              ring.setAttribute("cx", px(dots[f][2 * k]));
+              ring.setAttribute("cy", py(dots[f][2 * k + 1]));
+            });
+            drawPoints(i);
+          }
+
+          function drawPoints(i) {
+            // reuse the points, so that a drag and the keyboard keep hold of theirs
+            while (pointLayer.childNodes.length > 2 * poses.length) pointLayer.lastChild.remove();
+            while (pointLayer.childNodes.length < 2 * poses.length) {
+              const c = el("circle", { r: 7, tabindex: 0, role: "slider" }, pointLayer);
+              const mine = () => { const k = [...pointLayer.childNodes].indexOf(c); return [k >> 1, k % 2]; };
+              c.onpointerdown = (e) => { const [k, j] = mine(); stop(); now = poses[k][0]; drag(c, e, curves, movePoint(poses[k], j)); };
+              c.onfocus = () => { stop(); now = poses[mine()[0]][0]; draw(); };
+              c.onkeydown = (e) => key(e, ...mine());
+            }
+            poses.forEach((p, k) => [0, 1].forEach((j) => {
+              const c = pointLayer.childNodes[2 * k + j];
+              c.setAttribute("cx", fx(p[0]));
+              c.setAttribute("cy", ay(j, p[j + 1]));
+              c.setAttribute("class", k === i ? "point on" : "point");
+              c.setAttribute("aria-label", `${["shoulder", "elbow"][j]} at frame ${p[0]}`);
+              c.setAttribute("aria-valuemin", RANGE[j][0]);
+              c.setAttribute("aria-valuemax", RANGE[j][1]);
+              c.setAttribute("aria-valuenow", Math.round(p[j + 1]));
+            }));
+          }
+
+          function shift(pose, frame) { // the first and last pose stay at the ends, and poses never cross
+            const k = poses.indexOf(pose);
+            if (k > 0 && k < poses.length - 1)
+              pose[0] = Math.round(clamp(frame, poses[k - 1][0] + GAP, poses[k + 1][0] - GAP));
+            now = pose[0];
+          }
+
+          const movePoint = (pose, j) => (x, y) => {
+            shift(pose, ((x - LEFT) / (W - LEFT - RIGHT)) * LAST);
+            const [lo, hi] = RANGE[j];
+            pose[j + 1] = clamp(lo + (hi - lo) * (1 - (y - TOPS[j]) / TALL), lo, hi);
+          };
+
+          function key(e, k, j) {
+            const pose = poses[k], turn = { ArrowUp: 2, ArrowDown: -2 }[e.key], step = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
+            if (turn) pose[j + 1] = clamp(pose[j + 1] + turn, ...RANGE[j]);
+            else if (step) shift(pose, pose[0] + step);
+            else if (e.key === "Delete" || e.key === "Backspace") return void remove.click();
+            else return;
+            e.preventDefault();
+            send();
+          }
+
+          function drag(node, e, svg, move) {
+            e.preventDefault();
+            e.stopPropagation();
+            node.setPointerCapture(e.pointerId);
+            let moved = false;
+            const go = (ev) => {
+              const r = svg.getBoundingClientRect(), view = svg.viewBox.baseVal;
+              move(((ev.clientX - r.left) / r.width) * view.width, ((ev.clientY - r.top) / r.height) * view.height);
+              moved = true;
+              draw();
+            };
+            const end = () => {
+              node.removeEventListener("pointermove", go);
+              node.removeEventListener("pointerup", end);
+              node.removeEventListener("pointercancel", end);
+              if (moved) send();
+            };
+            node.addEventListener("pointermove", go);
+            node.addEventListener("pointerup", end);
+            node.addEventListener("pointercancel", end);
+            draw();
+          }
+
+          grips.forEach((grip, k) => {
+            grip.onpointerdown = (e) => {
+              stop();
+              let pose; // made on the first move, so that a mere click changes nothing
+              drag(grip, e, arm, (sx, sy) => {
+                pose ??= poseAt(now);
+                const x = (sx - SIZE / 2) / scale, y = (SIZE / 2 - sy) / scale;
+                if (k === 0) pose[1] = reachable(Math.atan2(y, x) / rad);
+                else [pose[1], pose[2]] = poseForHand(x, y);
+              });
+            };
+            grip.onkeydown = (e) => {
+              const turn = { ArrowUp: 2, ArrowRight: 2, ArrowDown: -2, ArrowLeft: -2 }[e.key];
+              if (!turn) return;
+              e.preventDefault();
+              stop();
+              poseAt(now)[k + 1] += turn;
+              send();
+            };
+          });
+
+          pads.forEach((pad, j) => {
+            pad.onclick = (e) => {
+              stop();
+              const r = curves.getBoundingClientRect();
+              const x = ((e.clientX - r.left) / r.width) * W, y = ((e.clientY - r.top) / r.height) * H;
+              const pose = poseAt(((x - LEFT) / (W - LEFT - RIGHT)) * LAST);
+              movePoint(pose, j)(fx(pose[0]), y);
+              send();
+            };
+          });
+
+          function start() {
+            play.textContent = "Pause";
+            const begun = performance.now() - (now >= LAST ? 0 : (now / 30) * 1000);
+            const tick = (time) => {
+              now = Math.min(LAST, Math.max(0, ((time - begun) / 1000) * 30));
+              draw();
+              if (now >= LAST) return stop();
+              playing = requestAnimationFrame(tick);
+            };
+            playing = requestAnimationFrame(tick);
+          }
+          function stop() {
+            cancelAnimationFrame(playing);
+            playing = 0;
+            now = Math.round(now);
+            play.textContent = "Play";
+          }
+
+          function drawDots() {
+            dotLayer.replaceChildren();
+            for (const d of model.get("recording").dots ?? [])
+              for (const k of [0, 1]) el("circle", { cx: px(d[2 * k]), cy: py(d[2 * k + 1]), r: 2, class: "dot" }, dotLayer);
+            draw();
+          }
+          model.on("change:recording", drawDots);
+          drawDots();
+          return () => { stop(); model.off("change:recording", drawDots); };
+        }
+
+        export default { render };
+        """
+        _css = r"""
+        .draw-motion { font-family: inherit; color: inherit; max-width: 860px; }
+        .draw-motion .panels { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+        .draw-motion svg { overflow: visible; }
+        .draw-motion .arm { flex: 1 1 240px; max-width: 340px; min-width: 0; }
+        .draw-motion .curves { flex: 1.5 1 280px; max-width: 500px; min-width: 0; }
+        .draw-motion .reach { fill: currentColor; fill-opacity: 0.03; stroke: currentColor; stroke-opacity: 0.2; }
+        .draw-motion .path { fill: none; stroke: currentColor; stroke-opacity: 0.3; stroke-width: 1.5; }
+        .draw-motion .limb { fill: none; stroke: #a0a0a0; stroke-width: 10; stroke-linecap: round; stroke-linejoin: round; }
+        .draw-motion .line { fill: none; stroke: #a0a0a0; stroke-width: 4; stroke-linejoin: round; }
+        .draw-motion .pin { fill: currentColor; }
+        .draw-motion .dot { fill: #808080; fill-opacity: 0.6; }
+        .draw-motion .seen { fill: none; stroke: currentColor; stroke-width: 2; pointer-events: none; }
+        .draw-motion .grip, .draw-motion .point { fill: #257de0; stroke: #fff; stroke-width: 2; cursor: grab; touch-action: none; outline: none; }
+        .draw-motion .point { fill: #fff; stroke: #257de0; }
+        .draw-motion .point.on { fill: #257de0; stroke: #fff; }
+        .draw-motion .grip:focus-visible, .draw-motion .point:focus-visible { stroke: currentColor; stroke-width: 3; }
+        .draw-motion .grid { stroke: currentColor; stroke-opacity: 0.12; }
+        .draw-motion .cursor { stroke: currentColor; stroke-opacity: 0.5; stroke-dasharray: 3 3; }
+        .draw-motion .pad { fill: transparent; cursor: copy; }
+        .draw-motion text { fill: currentColor; font-size: 12px; }
+        .draw-motion .tick { opacity: 0.7; font-size: 11px; }
+        .draw-motion .bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px; }
+        .draw-motion .bar input { flex: 1 1 140px; max-width: 240px; accent-color: #257de0; }
+        .draw-motion button { font: inherit; font-size: 14px; color: inherit; background: transparent; border: 1px solid color-mix(in srgb, currentColor 30%, transparent); border-radius: 6px; padding: 5px 10px; cursor: pointer; }
+        .draw-motion button:hover:enabled { background: color-mix(in srgb, currentColor 8%, transparent); }
+        .draw-motion button:disabled { opacity: 0.4; cursor: default; }
+        """
+
+    return (DrawMotion,)
 
 
 if __name__ == "__main__":
