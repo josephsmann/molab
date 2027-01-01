@@ -22,8 +22,6 @@ def _(mo):
     One hidden factor drives every variable with the same strength, the **loading**.
     The **gap** is the top eigenvalue minus the squared loadings added up.
     Guess first: what will it do when you drag the loading to 0.9?
-
-    <style>.wf.wf { --wf-layer-gap: 34px }</style>
     """)
 
 
@@ -206,6 +204,12 @@ def _(alt):
         return (bars + numbers + one).properties(usermeta=no_menu)
 
     return BOTH, NOISE, SHARED, eigenvalue_bars, heatmap, variance_bars
+
+
+@app.cell(hide_code=True)
+def _(mo):
+    # Tighter spacing, so the diagram fits a laptop screen.
+    mo.Html("<style>.wf.wf { --wf-layer-gap: 28px }</style>")
 
 
 if __name__ == "__main__":
