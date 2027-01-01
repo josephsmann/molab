@@ -24,7 +24,17 @@ def _(mo):
 
     We made the recording ourselves, so here, unlike in real life, we can check the answer.
     Each part adds one idea and asks you to predict before you look.
+    """)
 
+
+@app.cell(hide_code=True)
+def _(small):
+    small
+
+
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
     ## 1. One frame: guess the pose, compare the picture
 
     Two angles are all there is to know about the arm. Going **forward**, from angles to dots, is easy:
@@ -56,7 +66,7 @@ def _(mo):
 
 @app.cell(hide_code=True)
 def _(mo, my_elbow, my_shoulder):
-    mo.hstack([my_shoulder, my_elbow], justify="start", gap=2)
+    mo.hstack([my_shoulder, my_elbow], justify="start", gap=2, wrap=True)
 
 
 @app.cell(hide_code=True)
@@ -68,6 +78,7 @@ def _(arm_chart, elbow_hidden, mo, my_miss, my_pose, one_frame, place):
         ],
         justify="start",
         align="center",
+        wrap=True,
     )
 
 
@@ -136,8 +147,7 @@ def _(mo):
     So we add a second belief: **joints don't change speed abruptly**. The best motion is the one with
     the lowest total cost:
 
-    $$\text{cost} = \sum_{\text{dots}} \left(\frac{\text{miss}}{\text{noise}}\right)^2
-    + \sum_{\text{joints, frames}} \left(\frac{\text{acceleration}}{\text{expected acceleration}}\right)^2$$
+    $$\begin{aligned} \text{cost} = \;& \sum_{\text{dots}} \left(\frac{\text{miss}}{\text{noise}}\right)^2 \\ &+ \sum_{\text{joints, frames}} \left(\frac{\text{acceleration}}{\text{expected acceleration}}\right)^2 \end{aligned}$$
 
     All 60 frames are solved together, 120 angles at once:
     """)
@@ -204,9 +214,9 @@ def _(guess_2):
 
 
 @app.cell(hide_code=True)
-def _(accel, frame, guess_2, mo, noise, take):
+def _(accel, frame, guess_2, mo, noise, take, trust_hint):
     mo.stop(guess_2.value is None, mo.md("*Pick an answer to open the recording.*"))
-    mo.vstack([mo.hstack([noise, take], justify="start", gap=2), accel, frame])
+    mo.vstack([mo.hstack([noise, take], justify="start", gap=2, wrap=True), accel, trust_hint, frame])
 
 
 @app.cell(hide_code=True)
@@ -234,6 +244,7 @@ def _(
             angle_chart([("truth", truth), ("each frame alone", alone), ("whole fit", whole)], at=frame.value),
         ],
         justify="start",
+        wrap=True,
     )
 
 
@@ -256,6 +267,7 @@ def _(accel, alone, dots, error, guess_2, mo, np, place, tradeoff_chart, whole):
         ],
         justify="start",
         align="center",
+        wrap=True,
     )
 
 
@@ -332,9 +344,9 @@ def _(guess_3):
 
 
 @app.cell(hide_code=True)
-def _(accel, guess_3, mo, noise, passes, take):
+def _(accel, guess_3, mo, noise, passes, take, trust_hint):
     mo.stop(guess_3.value is None, mo.md("*Pick an answer to open the comparison.*"))
-    mo.vstack([mo.hstack([noise, take], justify="start", gap=2), accel, passes])
+    mo.vstack([mo.hstack([noise, take], justify="start", gap=2, wrap=True), accel, trust_hint, passes])
 
 
 @app.cell
@@ -379,6 +391,7 @@ def _(
         ],
         justify="start",
         align="center",
+        wrap=True,
     )
 
 
@@ -477,6 +490,7 @@ def _(
         ],
         justify="start",
         align="center",
+        wrap=True,
     )
 
 
@@ -582,7 +596,8 @@ def _(mo):
     my_shoulder = mo.ui.slider(-180, 90, step=1, value=-120, label="shoulder", show_value=True)
     my_elbow = mo.ui.slider(-150, 150, step=1, value=20, label="elbow", show_value=True)
     elbow_hidden = mo.ui.checkbox(label="hide the elbow's dot")
-    return elbow_hidden, my_elbow, my_shoulder
+    small = mo.ui.checkbox(label="small charts, for a phone")
+    return elbow_hidden, my_elbow, my_shoulder, small
 
 
 @app.cell(hide_code=True)
@@ -598,12 +613,13 @@ def _(mo):
     accel = mo.ui.slider(
         steps=ACCELS,
         value=30,
-        label="expected acceleration, rad/s² (left: trust the motion, right: trust the dots)",
+        label="expected acceleration, rad/s²",
         show_value=True,
     )
     frame = mo.ui.slider(0, 59, step=1, value=28, label="frame", show_value=True)
     passes = mo.ui.slider(1, 8, step=1, value=1, label="passes of the smoother", show_value=True)
-    return ACCELS, accel, frame, passes
+    trust_hint = mo.md("<small>Left trusts the smooth motion, right trusts the dots.</small>")
+    return ACCELS, accel, frame, passes, trust_hint
 
 
 @app.cell(hide_code=True)
@@ -650,13 +666,13 @@ def _(mo):
 
 
 @app.cell(hide_code=True)
-def _(ACCELS, alt, error, fit_recording, no_menu, noise, record, take):
+def _(ACCELS, alt, error, fit_recording, fit_width, no_menu, noise, record, take):
     # the whole fit's error at every setting of the slider
     _dots = record(noise.value, take.value)
     _rows = [{"accel": a, "error": float(error(fit_recording(_dots, noise.value, a)))} for a in ACCELS]
 
     def tradeoff_chart(now):
-        base = alt.Chart(alt.Data(values=_rows), width=380, height=170).encode(
+        base = alt.Chart(alt.Data(values=_rows), width=fit_width(380), height=170).encode(
             x=alt.X(
                 "accel:Q",
                 scale=alt.Scale(type="log", domain=[3, 300]),
@@ -677,7 +693,7 @@ def _(ACCELS, alt, error, fit_recording, no_menu, noise, record, take):
 
 
 @app.cell(hide_code=True)
-def _(FORE, UPPER, alt, miss_of, np):
+def _(FORE, UPPER, alt, miss_of, np, small):
     COLORS = {
         "truth": "#a0a0a0",
         "your guess": "#257de0",
@@ -688,11 +704,14 @@ def _(FORE, UPPER, alt, miss_of, np):
     }
     no_menu = {"embedOptions": {"actions": False}}
 
+    def fit_width(wide):
+        return 215 if small.value else wide
+
     def legend(names):
         return alt.Color(
             "who:N",
             scale=alt.Scale(domain=names, range=[COLORS[n] for n in names]),
-            legend=alt.Legend(title=None, orient="top", symbolType="stroke", symbolStrokeWidth=4, symbolOpacity=1, labelLimit=0),
+            legend=alt.Legend(title=None, orient="top", symbolType="stroke", symbolStrokeWidth=4, symbolOpacity=1, labelLimit=0, columns=2 if small.value else 0),
         )
 
     def arm_chart(arms, dots, all_dots=None, paths=(), hide_elbow=False):
@@ -732,7 +751,7 @@ def _(FORE, UPPER, alt, miss_of, np):
         seen = alt.Chart(alt.Data(values=rows)).encode(x, y, tooltip=["dot:N"])
         layers.append(seen.mark_point(size=130, strokeWidth=2.5, color="#808080"))
         layers.append(seen.mark_text(dx=12, align="left", color="gray").encode(text="dot:N"))
-        return alt.layer(*layers).properties(width=330, height=330, usermeta=no_menu)
+        return alt.layer(*layers).properties(width=fit_width(330), height=fit_width(330), usermeta=no_menu)
 
     def angle_chart(motions, at=None, shade=None, band=None):
         """Shoulder and elbow angle over time, one line per method."""
@@ -776,7 +795,7 @@ def _(FORE, UPPER, alt, miss_of, np):
                 layers.append(
                     alt.Chart(alt.Data(values=[{"frame": at}])).mark_rule(color="gray", strokeDash=[3, 3]).encode(x)
                 )
-            panels.append(alt.layer(*layers).properties(width=420, height=140))
+            panels.append(alt.layer(*layers).properties(width=fit_width(420), height=140))
         return alt.vconcat(*panels, spacing=8).properties(usermeta=no_menu)
 
     def miss_map(pose, dots, hide_elbow):
@@ -789,7 +808,7 @@ def _(FORE, UPPER, alt, miss_of, np):
             for s, m in zip(shoulders, line)
         ]
         cells = (
-            alt.Chart(alt.Data(values=rows), width=380, height=330)
+            alt.Chart(alt.Data(values=rows), width=fit_width(380), height=fit_width(330))
             .mark_rect()
             .encode(
                 x=alt.X("s:Q", title="shoulder, degrees", scale=alt.Scale(domain=[-180, 90], nice=False), axis=alt.Axis(values=[-180, -90, 0, 90])),
@@ -799,7 +818,7 @@ def _(FORE, UPPER, alt, miss_of, np):
                 color=alt.Color(
                     "miss:Q",
                     scale=alt.Scale(type="sqrt", domain=[0, 60], range=["#0e3d7e", "#cce3fd"], clamp=True),
-                    legend=alt.Legend(title="miss, cm"),
+                    legend=alt.Legend(title="miss, cm", orient="top" if small.value else "right"),
                 ),
                 tooltip=["s:Q", "e:Q", "miss:Q"],
             )
@@ -812,7 +831,7 @@ def _(FORE, UPPER, alt, miss_of, np):
             + ring.mark_point(size=200, strokeWidth=2.5, color="#f47230", opacity=1)
         ).properties(usermeta=no_menu)
 
-    return angle_chart, arm_chart, miss_map, no_menu
+    return angle_chart, arm_chart, fit_width, miss_map, no_menu
 
 
 if __name__ == "__main__":
