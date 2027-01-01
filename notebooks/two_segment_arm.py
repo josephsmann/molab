@@ -1027,7 +1027,8 @@ def _(anywidget, traitlets):
           el("text", { x: W - RIGHT, y: H - 12, class: "tick", "text-anchor": "end" }, curves, "frame");
           const cursor = el("line", { y1: TOPS[0], y2: TOPS[1] + TALL, class: "cursor" }, curves);
           const pads = [0, 1].map((j) =>
-            el("rect", { x: LEFT, y: TOPS[j], width: W - LEFT - RIGHT, height: TALL, class: "pad" }, curves));
+            el("rect", { x: LEFT, y: TOPS[j], width: W - LEFT - RIGHT, height: TALL, class: "pad", role: "button",
+              "aria-label": `Add a pose on the ${["shoulder", "elbow"][j]} curve` }, curves));
           const pointLayer = el("g", {}, curves);
 
           const bar = root.appendChild(document.createElement("div"));
