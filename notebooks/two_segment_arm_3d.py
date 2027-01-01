@@ -38,7 +38,9 @@ def _(mo):
     ## First, make a 3D recording
 
     Pick a frame on the track, then drag the elbow or the hand. The left picture sets left, right, up and down.
-    The right one, from above, sets near and far. Each segment keeps its length, so the third direction follows by itself.
+    The one from above sets near and far. Each segment keeps its length, so the third direction follows by itself.
+
+    The third picture shows the same arm in 3D: **drag it to turn it**. On the wall behind the arm hangs the flat picture that the camera takes.
     """)
 
 
@@ -64,7 +66,8 @@ def _(mo):
     ## The 3D motion, recreated from the flat dots
 
     Your motion is gray, and the recreated one is blue. The model gets the flat dots and the two lengths, nothing else.
-    Play it from the camera's view first. Then drag the picture sideways, to walk around the arm.
+    **Drag the picture to turn it.** The pale blue arms are the other answers, and all four land on the same spots on the wall.
+    Press **Camera's view** and they melt into one.
     """)
 
 
@@ -471,8 +474,9 @@ def _(draw, views):
 
 
 @app.cell(hide_code=True)
-def _(answers, look_around, picked, place, truth):
+def _(answers, look_around, picked, place, truth, views):
     _arms = [("drawn", truth)] + [("other", way) for i, way in enumerate(answers) if i != picked] + [("picked", answers[picked])]
+    look_around.widget.dots = [dots.round(1).tolist() for _, dots in views]
     look_around.widget.arms = [{"kind": kind, "way": place(way).round(2).tolist()} for kind, way in _arms]
 
 
@@ -665,6 +669,74 @@ def _(ARM_CSS, SWING, anywidget, traitlets):
           return stop;
         }
 
+        // a picture of the arm in 3D that turns when you drag it. The camera's flat picture hangs on a wall behind the arm,
+        // and the second camera's lies on the floor
+        function makeScene(parent, { W, H, scale, yaw, climb }) {
+          const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, class: "scene", role: "group", tabindex: 0, "aria-label": "The arm in 3D. Drag, or use the arrow keys, to turn it." }, parent);
+          const title = el("text", { x: W / 2, y: 12, class: "label", "text-anchor": "middle" }, svg);
+          const g = el("g", { transform: `translate(${W / 2} ${H / 2 + 8})` }, svg);
+          const wall = el("path", { class: "wall" }, g), ring = el("path", { class: "ring" }, g), sight = el("path", { class: "sight" }, g);
+          const sign = el("text", { class: "label", "text-anchor": "middle" }, g, "camera");
+          const layers = el("g", {}, g);
+          el("circle", { r: 4, class: "pin" }, g);
+          const BACK = -60, FLOOR = -58, EDGE = 58;
+          const onWall = ([x, y]) => [x, y, BACK], onFloor = ([x, z]) => [x, FLOOR, z];
+
+          const spot = ([x, y, z]) => {
+            const a = (yaw * Math.PI) / 180, c = (climb * Math.PI) / 180;
+            const near = x * Math.sin(a) + z * Math.cos(a);
+            return [(x * Math.cos(a) - z * Math.sin(a)) * scale, -(y * Math.cos(c) - near * Math.sin(c)) * scale].map((v) => +v.toFixed(1));
+          };
+          const line = (points) => "M" + points.map(spot).join("L");
+          const specks = (points) => points.map((p) => { const [x, y] = spot(p); return `M${(x - 1.6).toFixed(1)},${y}a1.6,1.6 0 1 0 3.2,0a1.6,1.6 0 1 0 -3.2,0`; }).join("");
+
+          let arms = [], dots = [];
+          function paint() {
+            const rounded = [Math.round(yaw), Math.round(climb)];
+            title.textContent = `Drag to turn it: ${rounded.some(Boolean) ? `${Math.abs(rounded[0])}° around, ${rounded[1]}° up` : "the camera's view"}`;
+            wall.setAttribute("d", line([[-EDGE, -EDGE], [EDGE, -EDGE], [EDGE, EDGE], [-EDGE, EDGE]].map(onWall)) + "Z");
+            ring.setAttribute("d", line(Array.from({ length: 61 }, (_, i) => onFloor([55 * Math.cos((i * Math.PI) / 30), 55 * Math.sin((i * Math.PI) / 30)]))));
+            sight.setAttribute("d", line([[0, 0, 0], [0, 0, 60]]));
+            const end = spot([0, 0, 68]);
+            sign.setAttribute("x", end[0]);
+            sign.setAttribute("y", end[1] + 4);
+            sign.style.display = sight.style.display = Math.hypot(...spot([0, 0, 60])) > 40 ? "" : "none";
+            layers.replaceChildren();
+            dots.forEach((seen, v) => [0, 1].forEach((k) =>
+              el("path", { d: specks(seen.map((both) => (v ? onFloor : onWall)(both[k]))), class: k ? "dot" : "dot elbow" }, layers)));
+            for (const { kind, way, at, flat } of arms) {
+              if (flat) { // how this arm looks in each flat picture, and the lines that lead there
+                const falls = [([x, y]) => onWall([x, y]), ([x, , z]) => onFloor([x, z])].slice(0, Math.max(1, dots.length));
+                for (const fall of falls) {
+                  el("path", { d: line([[0, 0, 0], ...at].map(fall)), class: `shade ${kind}` }, layers);
+                  for (const p of at) el("path", { d: line([p, fall(p)]), class: "sight" }, layers);
+                }
+              }
+              el("path", { d: line(way), class: `way ${kind}` }, layers);
+              el("path", { d: line([[0, 0, 0], ...at]), class: `arm ${kind}` }, layers);
+            }
+          }
+          const look = (y, c) => { yaw = ((y + 540) % 360) - 180; climb = clamp(c, -90, 90); paint(); };
+          svg.onpointerdown = (e) => {
+            e.preventDefault();
+            svg.focus({ preventScroll: true });
+            svg.setPointerCapture(e.pointerId);
+            let [x, y] = [e.clientX, e.clientY];
+            svg.onpointermove = (ev) => {
+              look(yaw - (ev.clientX - x) * 0.5, climb + (ev.clientY - y) * 0.5);
+              [x, y] = [ev.clientX, ev.clientY];
+            };
+            svg.onpointerup = svg.onpointercancel = () => { svg.onpointermove = svg.onpointerup = svg.onpointercancel = null; };
+          };
+          svg.onkeydown = (e) => {
+            const by = { ArrowLeft: [5, 0], ArrowRight: [-5, 0], ArrowUp: [0, -5], ArrowDown: [0, 5] }[e.key];
+            if (!by) return;
+            e.preventDefault();
+            look(yaw + by[0], climb + by[1]);
+          };
+          return { look, show(theArms, theDots) { arms = theArms; dots = theDots; paint(); } };
+        }
+
         function render({ model, el: root }) {
           let poses = structuredClone(model.get("poses"));
           let now = poses[Math.min(1, poses.length - 1)][0];
@@ -690,6 +762,7 @@ def _(ARM_CSS, SWING, anywidget, traitlets):
               el("circle", { r: 9, class: "grip", tabindex: 0, role: "button", "aria-label": `Drag the ${name}, ${v ? "from above" : "camera's view"}` }, g));
             return { ...view, svg, g, spot, dots, path, limb, grips };
           });
+          const scene = makeScene(box, { W: SIZE, H: SIZE + TOP, scale: 1.75, yaw: 40, climb: 20 });
           const caption = root.appendChild(document.createElement("div"));
           caption.className = "caption";
 
@@ -747,6 +820,7 @@ def _(ARM_CSS, SWING, anywidget, traitlets):
               view.path.setAttribute("d", "M" + way.map((q) => view.spot(q).map((a) => a.toFixed(1))).join("L"));
               view.dots.style.display = fresh ? "" : "none";
             }
+            scene.show([{ kind: "mine", way, at: p, flat: true }], fresh ? dots : []);
             const lean = (z) => { const a = Math.round((Math.asin(clamp(z, -1, 1)) * 180) / Math.PI); return a ? `${Math.abs(a)}° ${a > 0 ? "toward" : "away from"} the camera` : "neither way"; };
             caption.textContent = `Frame ${f}: the upper arm leans ${lean(d[2])}, the forearm ${lean(d[5])}.`;
             track.show(now);
@@ -817,6 +891,7 @@ def _(ARM_CSS, anywidget, traitlets):
     class LookAround(anywidget.AnyWidget):
         """Shows several arms in 3D, from any side."""
 
+        dots = traitlets.List([]).tag(sync=True)
         arms = traitlets.List([]).tag(sync=True)
         _css = ARM_CSS
         _esm = r"""
@@ -911,24 +986,86 @@ def _(ARM_CSS, anywidget, traitlets):
           return stop;
         }
 
-        function render({ model, el: root }) {
-          let now = 32, yaw = 0, climb = 0; // the viewer starts where the camera is
-          root.classList.add("arm3d");
-          const W = 460, H = 340, scale = 2.6;
-          const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, class: "scene", role: "img", "aria-label": "The arm in 3D. Drag to walk around it." }, root);
-          const g = el("g", { transform: `translate(${W / 2} ${H / 2 - 8})` }, svg);
-          const ring = el("path", { class: "ring" }, g), sight = el("path", { class: "sight" }, g);
+        // a picture of the arm in 3D that turns when you drag it. The camera's flat picture hangs on a wall behind the arm,
+        // and the second camera's lies on the floor
+        function makeScene(parent, { W, H, scale, yaw, climb }) {
+          const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, class: "scene", role: "group", tabindex: 0, "aria-label": "The arm in 3D. Drag, or use the arrow keys, to turn it." }, parent);
+          const title = el("text", { x: W / 2, y: 12, class: "label", "text-anchor": "middle" }, svg);
+          const g = el("g", { transform: `translate(${W / 2} ${H / 2 + 8})` }, svg);
+          const wall = el("path", { class: "wall" }, g), ring = el("path", { class: "ring" }, g), sight = el("path", { class: "sight" }, g);
           const sign = el("text", { class: "label", "text-anchor": "middle" }, g, "camera");
           const layers = el("g", {}, g);
-          el("circle", { r: 5, class: "pin" }, g);
+          el("circle", { r: 4, class: "pin" }, g);
+          const BACK = -60, FLOOR = -58, EDGE = 58;
+          const onWall = ([x, y]) => [x, y, BACK], onFloor = ([x, z]) => [x, FLOOR, z];
+
+          const spot = ([x, y, z]) => {
+            const a = (yaw * Math.PI) / 180, c = (climb * Math.PI) / 180;
+            const near = x * Math.sin(a) + z * Math.cos(a);
+            return [(x * Math.cos(a) - z * Math.sin(a)) * scale, -(y * Math.cos(c) - near * Math.sin(c)) * scale].map((v) => +v.toFixed(1));
+          };
+          const line = (points) => "M" + points.map(spot).join("L");
+          const specks = (points) => points.map((p) => { const [x, y] = spot(p); return `M${(x - 1.6).toFixed(1)},${y}a1.6,1.6 0 1 0 3.2,0a1.6,1.6 0 1 0 -3.2,0`; }).join("");
+
+          let arms = [], dots = [];
+          function paint() {
+            const rounded = [Math.round(yaw), Math.round(climb)];
+            title.textContent = `Drag to turn it: ${rounded.some(Boolean) ? `${Math.abs(rounded[0])}° around, ${rounded[1]}° up` : "the camera's view"}`;
+            wall.setAttribute("d", line([[-EDGE, -EDGE], [EDGE, -EDGE], [EDGE, EDGE], [-EDGE, EDGE]].map(onWall)) + "Z");
+            ring.setAttribute("d", line(Array.from({ length: 61 }, (_, i) => onFloor([55 * Math.cos((i * Math.PI) / 30), 55 * Math.sin((i * Math.PI) / 30)]))));
+            sight.setAttribute("d", line([[0, 0, 0], [0, 0, 60]]));
+            const end = spot([0, 0, 68]);
+            sign.setAttribute("x", end[0]);
+            sign.setAttribute("y", end[1] + 4);
+            sign.style.display = sight.style.display = Math.hypot(...spot([0, 0, 60])) > 40 ? "" : "none";
+            layers.replaceChildren();
+            dots.forEach((seen, v) => [0, 1].forEach((k) =>
+              el("path", { d: specks(seen.map((both) => (v ? onFloor : onWall)(both[k]))), class: k ? "dot" : "dot elbow" }, layers)));
+            for (const { kind, way, at, flat } of arms) {
+              if (flat) { // how this arm looks in each flat picture, and the lines that lead there
+                const falls = [([x, y]) => onWall([x, y]), ([x, , z]) => onFloor([x, z])].slice(0, Math.max(1, dots.length));
+                for (const fall of falls) {
+                  el("path", { d: line([[0, 0, 0], ...at].map(fall)), class: `shade ${kind}` }, layers);
+                  for (const p of at) el("path", { d: line([p, fall(p)]), class: "sight" }, layers);
+                }
+              }
+              el("path", { d: line(way), class: `way ${kind}` }, layers);
+              el("path", { d: line([[0, 0, 0], ...at]), class: `arm ${kind}` }, layers);
+            }
+          }
+          const look = (y, c) => { yaw = ((y + 540) % 360) - 180; climb = clamp(c, -90, 90); paint(); };
+          svg.onpointerdown = (e) => {
+            e.preventDefault();
+            svg.focus({ preventScroll: true });
+            svg.setPointerCapture(e.pointerId);
+            let [x, y] = [e.clientX, e.clientY];
+            svg.onpointermove = (ev) => {
+              look(yaw - (ev.clientX - x) * 0.5, climb + (ev.clientY - y) * 0.5);
+              [x, y] = [ev.clientX, ev.clientY];
+            };
+            svg.onpointerup = svg.onpointercancel = () => { svg.onpointermove = svg.onpointerup = svg.onpointercancel = null; };
+          };
+          svg.onkeydown = (e) => {
+            const by = { ArrowLeft: [5, 0], ArrowRight: [-5, 0], ArrowUp: [0, -5], ArrowDown: [0, 5] }[e.key];
+            if (!by) return;
+            e.preventDefault();
+            look(yaw + by[0], climb + by[1]);
+          };
+          return { look, show(theArms, theDots) { arms = theArms; dots = theDots; paint(); } };
+        }
+
+        function render({ model, el: root }) {
+          let now = 32;
+          root.classList.add("arm3d");
+          const scene = makeScene(root, { W: 460, H: 380, scale: 2.15, yaw: 40, climb: 20 });
           const caption = root.appendChild(document.createElement("div"));
           caption.className = "caption";
           const button = makeBar(root);
-          const look = (y, c) => () => { yaw = y; climb = c; draw(); };
           const stop = makePlayer(button("Play"), () => now, (f) => { now = f; draw(); });
-          button("Camera's view", look(0, 0));
-          button("From the side", look(90, 0));
-          button("From above", look(0, 90));
+          button("Camera's view", () => scene.look(0, 0));
+          button("From the side", () => scene.look(90, 0));
+          button("From above", () => scene.look(0, 90));
+          button("At an angle", () => scene.look(40, 20));
           const track = makeTrack(root, (frame) => { if (frame !== null) { stop(); now = frame; draw(); } });
           track.svg.onkeydown = (e) => {
             const step = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1 }[e.key];
@@ -939,45 +1076,18 @@ def _(ARM_CSS, anywidget, traitlets):
             draw();
           };
 
-          const spot = ([x, y, z]) => {
-            const a = (yaw * Math.PI) / 180, c = (climb * Math.PI) / 180;
-            const near = x * Math.sin(a) + z * Math.cos(a);
-            return [(x * Math.cos(a) - z * Math.sin(a)) * scale, -(y * Math.cos(c) - near * Math.sin(c)) * scale].map((v) => +v.toFixed(1));
-          };
-          const line = (points) => "M" + points.map(spot).join("L");
-
           function draw() {
-            const round = Array.from({ length: 61 }, (_, i) => [55 * Math.cos((i * Math.PI) / 30), -55, 55 * Math.sin((i * Math.PI) / 30)]);
-            ring.setAttribute("d", line(round));
-            sight.setAttribute("d", line([[0, 0, 0], [0, 0, 60]]));
-            const end = spot([0, 0, 66]);
-            sign.setAttribute("x", end[0]);
-            sign.setAttribute("y", end[1] + 4);
-            const away = Math.hypot(...spot([0, 0, 60])) > 40;
-            sign.style.display = sight.style.display = away ? "" : "none";
-            layers.replaceChildren();
             const f = Math.min(Math.floor(now), LAST - 1), u = now - f;
-            for (const { kind, way } of model.get("arms")) {
-              el("path", { d: line(way.map((p) => p[1])), class: `way ${kind}` }, layers);
-              const [e, h] = [0, 1].map((k) => way[f][k].map((a, i) => a * (1 - u) + way[f + 1][k][i] * u));
-              el("path", { d: line([[0, 0, 0], e, h]), class: `arm ${kind}` }, layers);
-            }
-            const where = yaw || climb ? `${Math.abs(Math.round(yaw))}° around, ${Math.round(climb)}° up` : "the camera's view";
-            caption.textContent = `Frame ${Math.round(now)}, seen from ${where}. Drag the picture to walk around the arm.`;
+            const arms = model.get("arms").map(({ kind, way }) => ({
+              kind,
+              way: way.map((p) => p[1]),
+              at: [0, 1].map((k) => way[f][k].map((a, i) => a * (1 - u) + way[f + 1][k][i] * u)),
+              flat: kind === "picked",
+            }));
+            scene.show(arms, model.get("dots"));
+            caption.textContent = `Frame ${Math.round(now)}. On the wall: the camera's flat picture, which is all the model gets.`;
             track.show(now);
           }
-          svg.onpointerdown = (e) => {
-            e.preventDefault();
-            svg.setPointerCapture(e.pointerId);
-            let [x, y] = [e.clientX, e.clientY];
-            svg.onpointermove = (ev) => {
-              yaw = ((yaw - (ev.clientX - x) * 0.5 + 540) % 360) - 180;
-              climb = clamp(climb + (ev.clientY - y) * 0.5, -90, 90);
-              [x, y] = [ev.clientX, ev.clientY];
-              draw();
-            };
-            svg.onpointerup = svg.onpointercancel = () => { svg.onpointermove = svg.onpointerup = svg.onpointercancel = null; };
-          };
           model.on("change:arms", draw);
           draw();
           return () => { stop(); model.off("change:arms", draw); };
@@ -991,17 +1101,24 @@ def _(ARM_CSS, anywidget, traitlets):
 @app.cell(hide_code=True)
 def _():
     ARM_CSS = """
-    .arm3d { font-family: inherit; color: inherit; max-width: 720px; padding: 4px; }
+    .arm3d { font-family: inherit; color: inherit; max-width: 1080px; padding: 4px; }
     .arm3d .panels { display: flex; flex-wrap: wrap; gap: 12px 24px; }
     .arm3d svg { overflow: visible; }
-    .arm3d .view { flex: 1 1 240px; max-width: 340px; min-width: 0; }
-    .arm3d .scene { display: block; width: 100%; max-width: 560px; cursor: grab; touch-action: none; overflow: hidden; }
+    .arm3d .view, .arm3d .panels .scene { flex: 1 1 240px; max-width: 340px; min-width: 0; }
+    .arm3d .scene { display: block; width: 100%; max-width: 560px; cursor: grab; touch-action: none; outline: none; }
+    .arm3d .scene:active { cursor: grabbing; }
+    .arm3d .scene:focus-visible .wall { stroke-opacity: 0.8; }
+    .arm3d .wall { fill: currentColor; fill-opacity: 0.04; stroke: currentColor; stroke-opacity: 0.2; }
+    .arm3d .shade { fill: none; stroke: #a0a0a0; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+    .arm3d .shade.picked { stroke: #257de0; stroke-opacity: 0.6; }
     .arm3d .reach { fill: currentColor; fill-opacity: 0.03; stroke: currentColor; stroke-opacity: 0.2; }
     .arm3d .ring { fill: currentColor; fill-opacity: 0.03; stroke: currentColor; stroke-opacity: 0.2; }
     .arm3d .sight { stroke: currentColor; stroke-opacity: 0.4; stroke-dasharray: 4 4; }
     .arm3d .path { fill: none; stroke: currentColor; stroke-opacity: 0.3; stroke-width: 1.5; }
     .arm3d .limb, .arm3d .arm { fill: none; stroke: #a0a0a0; stroke-width: 10; stroke-linecap: round; stroke-linejoin: round; }
     .arm3d .way { fill: none; stroke: #a0a0a0; stroke-opacity: 0.5; stroke-width: 5; stroke-linejoin: round; }
+    .arm3d .arm.mine { stroke: #257de0; stroke-width: 7; }
+    .arm3d .way.mine { stroke: currentColor; stroke-opacity: 0.35; stroke-width: 1.5; }
     .arm3d .arm.drawn { stroke-width: 12; stroke-opacity: 0.6; }
     .arm3d .arm.picked { stroke: #257de0; stroke-width: 5; }
     .arm3d .way.picked { stroke: #257de0; stroke-opacity: 1; stroke-width: 2; }
