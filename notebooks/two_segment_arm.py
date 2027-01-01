@@ -45,7 +45,7 @@ def _(mo):
     - **Shape the curves:** click a curve's panel to add a pose, and drag its points up, down or sideways.
 
     The arm glides from each pose to the next, and the shoulder stays in place. When you let go, a pretend camera
-    records the motion, with noise in every dot.
+    records the motion, with noise in every dot: filled for the hand, hollow for the elbow.
     """)
 
 
@@ -992,8 +992,8 @@ def _(anywidget, traitlets):
           const box = root.appendChild(document.createElement("div"));
           box.className = "panels";
           const SIZE = 300, scale = SIZE / 124;
-          const arm = el("svg", { viewBox: `0 0 ${SIZE} ${SIZE}`, class: "arm", role: "group", "aria-label": "The arm" }, box);
-          const W = 440, H = 300, LEFT = 40, RIGHT = 10, TALL = 104, TOPS = [22, 168];
+          const arm = el("svg", { viewBox: `0 0 ${SIZE} ${SIZE + 18}`, class: "arm", role: "group", "aria-label": "The arm" }, box);
+          const W = 440, H = 300, LEFT = 46, RIGHT = 10, TALL = 104, TOPS = [22, 168];
           const curves = el("svg", { viewBox: `0 0 ${W} ${H}`, class: "curves", role: "group", "aria-label": "The two angles over time" }, box);
           const px = (x) => SIZE / 2 + x * scale, py = (y) => SIZE / 2 - y * scale;
           const fx = (f) => LEFT + (f / LAST) * (W - LEFT - RIGHT);
@@ -1011,7 +1011,7 @@ def _(anywidget, traitlets):
             el("title", {}, g, `Drag the ${name}`);
             return g;
           });
-          const caption = el("text", { x: SIZE / 2, y: SIZE - 4, class: "label", "text-anchor": "middle" }, arm);
+          const caption = el("text", { x: SIZE / 2, y: SIZE + 12, class: "label", "text-anchor": "middle" }, arm);
 
           const TITLES = ["shoulder, degrees (−90 hangs down)", "elbow, degrees (0 is straight)"];
           const TICKS = [[-180, -90, 0, 90], [0, 50, 100, 150]];
@@ -1019,7 +1019,7 @@ def _(anywidget, traitlets):
             el("text", { x: LEFT, y: TOPS[j] - 8, class: "label" }, curves, TITLES[j]);
             for (const a of TICKS[j]) {
               el("line", { x1: LEFT, x2: W - RIGHT, y1: ay(j, a), y2: ay(j, a), class: "grid" }, curves);
-              el("text", { x: LEFT - 6, y: ay(j, a) + 4, class: "tick", "text-anchor": "end" }, curves, String(a).replace("-", "−"));
+              el("text", { x: LEFT - 11, y: ay(j, a) + 4, class: "tick", "text-anchor": "end" }, curves, String(a).replace("-", "−"));
             }
             return el("path", { class: "line" }, curves);
           });
@@ -1223,7 +1223,7 @@ def _(anywidget, traitlets):
           function drawDots() {
             dotLayer.replaceChildren();
             for (const d of model.get("recording").dots ?? [])
-              for (const k of [0, 1]) el("circle", { cx: px(d[2 * k]), cy: py(d[2 * k + 1]), r: 2, class: "dot" }, dotLayer);
+              for (const k of [0, 1]) el("circle", { cx: px(d[2 * k]), cy: py(d[2 * k + 1]), r: 2, class: k ? "dot" : "dot elbow" }, dotLayer);
             draw();
           }
           model.on("change:recording", drawDots);
@@ -1234,7 +1234,7 @@ def _(anywidget, traitlets):
         export default { render };
         """
         _css = r"""
-        .draw-motion { font-family: inherit; color: inherit; max-width: 860px; }
+        .draw-motion { font-family: inherit; color: inherit; max-width: 860px; padding: 4px; }
         .draw-motion .panels { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
         .draw-motion svg { overflow: visible; }
         .draw-motion .arm { flex: 1 1 240px; max-width: 340px; min-width: 0; }
@@ -1245,6 +1245,7 @@ def _(anywidget, traitlets):
         .draw-motion .line { fill: none; stroke: #a0a0a0; stroke-width: 4; stroke-linejoin: round; }
         .draw-motion .pin { fill: currentColor; }
         .draw-motion .dot { fill: #808080; fill-opacity: 0.6; }
+        .draw-motion .dot.elbow { fill: none; stroke: #808080; stroke-opacity: 0.8; }
         .draw-motion .seen { fill: none; stroke: currentColor; stroke-width: 2; pointer-events: none; }
         .draw-motion .grip, .draw-motion .point { fill: #257de0; stroke: #fff; stroke-width: 2; cursor: grab; touch-action: none; outline: none; }
         .draw-motion .point { fill: #fff; stroke: #257de0; }
