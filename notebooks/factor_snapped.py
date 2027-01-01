@@ -19,11 +19,14 @@ def _(mo):
     mo.md(r"""
     # Factor analysis in three diagrams
 
+    Under each diagram are questions that it can help you answer, from basic to subtle.
+    Write your own answer, then use the diagram to test it. Once you've written something, an answer
+    to compare with opens, and so does the next question.
+
     ## 1. One factor, and the noise it can't explain
 
     One hidden factor drives every variable with the same strength, the **loading**.
     The **gap** is the top eigenvalue minus the squared loadings added up.
-    Guess first: what will it do when you drag the loading to 0.9?
     """)
 
 
@@ -68,13 +71,17 @@ def _(
 
 
 @app.cell(hide_code=True)
+def _(answers_1, ask, questions_1):
+    ask(questions_1, answers_1, first=1)
+
+
+@app.cell(hide_code=True)
 def _(mo):
     mo.md(r"""
     ## 2. More than one factor
 
     The same six variables, now split evenly between the factors.
     The gap now takes one top eigenvalue per factor, minus all the squared loadings.
-    Guess first: as you add factors, how many eigenvalues pass the dashed line, and what does the gap do?
     """)
 
 
@@ -117,13 +124,19 @@ def _(
 
 
 @app.cell(hide_code=True)
-def _(mo):
-    mo.md(r"""
+def _(answers_2, ask, questions_2):
+    ask(questions_2, answers_2, first=7)
+
+
+@app.cell(hide_code=True)
+def _(mo, reset):
+    mo.md(rf"""
     ## 3. A loading of its own for every variable
 
     Drag a number sideways, or double-click to type one. A variable's squared loadings can't add up
-    to more than 1, so a row that goes over is scaled back. Guess first: if you set both of x6's
-    loadings to 0, what happens to the eigenvalues?
+    to more than 1, so a row that goes over is scaled back.
+
+    {reset}
     """)
 
 
@@ -162,6 +175,40 @@ def _(
             (own_eigenvalues_chart, "eigenvalues (dashed = 1)"),
             (own_gap, "top 2 − total"),
         ],
+    )
+
+
+@app.cell(hide_code=True)
+def _(answers_3, ask, questions_3):
+    ask(questions_3, answers_3, first=9)
+
+
+@app.cell(hide_code=True)
+def _(
+    answers_1,
+    answers_2,
+    answers_3,
+    mo,
+    questions_1,
+    questions_2,
+    questions_3,
+):
+    # Nothing typed here is saved with the notebook, so offer a copy to keep.
+    _pairs = zip(
+        questions_1 + questions_2 + questions_3,
+        answers_1.value + answers_2.value + answers_3.value,
+    )
+    _text = "\n\n".join(
+        f"{i}. {q['ask']}\n\n   {a.strip() or '(no answer yet)'}"
+        for i, (q, a) in enumerate(_pairs, start=1)
+    )
+    mo.hstack(
+        [
+            mo.md("Your answers disappear when you close the page."),
+            mo.download(_text.encode(), filename="factor-answers.md", label="Download my answers"),
+        ],
+        justify="start",
+        align="center",
     )
 
 
@@ -303,6 +350,13 @@ def _(factors, many_eigenvalues, many_explained, mo):
 
 @app.cell
 def _(mo):
+    reset = mo.ui.button(value=0, on_click=lambda n: n + 1, label="Reset the table")
+    return (reset,)
+
+
+@app.cell
+def _(mo, reset):
+    reset  # each press runs this cell again, which restores the table
     own_loadings = mo.ui.matrix(
         [[0.9, 0], [0.7, 0], [0.5, 0], [0, 0.8], [0, 0.6], [0, 0.4]],
         min_value=-1,
@@ -369,6 +423,165 @@ def _(mo, own_used):
 def _(mo, own_eigenvalues, own_explained):
     own_gap = mo.stat(f"{own_eigenvalues[:2].sum() - own_explained:z.2f}", label="gap")
     return (own_gap,)
+
+
+@app.cell(hide_code=True)
+def _():
+    # Spoilers below: this cell holds the answers.
+    questions_1 = [
+        {
+            "level": "Remember",
+            "ask": "At a loading of 0.7, how much of a variable's variance comes from the factor?",
+            "test": "Read the blue part of a bar. Then try a loading of 0.5 and find the pattern.",
+            "answer": "0.49, which is 0.7 squared. The loading is the correlation between the variable and the factor, and its square is the share of variance that they have in common. At 0.5 the share is 0.25.",
+        },
+        {
+            "level": "Understand",
+            "ask": "Two variables each have a loading of 0.7. Why is the correlation between them 0.49 and not 0.7?",
+            "test": "Look at any cell off the diagonal of the correlation matrix, and follow the arrows back to see what it's made of.",
+            "answer": "They are connected only through the factor. Each is tied to it at 0.7, so the tie between them is 0.7 times 0.7. In general, the correlation is the product of the two loadings.",
+        },
+        {
+            "level": "Understand",
+            "ask": "Why does noise show up only on the diagonal?",
+            "test": "Compare the blue matrix with the orange one, at a few different loadings.",
+            "answer": "Each variable's noise is its own, unrelated to any other variable's, so it can't make two variables move together. That leaves the cells off the diagonal as evidence of the factor alone.",
+        },
+        {
+            "level": "Understand",
+            "ask": "At a loading of 0, what is every eigenvalue, and why does that make 1 a natural cutoff?",
+            "test": "Drag the loading to 0. Then change the number of variables and add up the eigenvalues.",
+            "answer": "They are all 1. Eigenvalues share out the total variance, and each variable brings 1. With no factor, no eigenvalue gets more than one variable's worth, so an eigenvalue above 1 means that some variables are moving together.",
+        },
+        {
+            "level": "Apply",
+            "ask": "What will the gap be at a loading of 0.9? Work it out before you drag.",
+            "test": "Drag the loading to 0.9. Then find the other boxes that show the same number.",
+            "answer": "0.19, which is 1 - 0.9 squared. That is also the noise on the diagonal and every small eigenvalue. Equal noise lifts every eigenvalue by the same amount, the top one included, and the gap is that lift.",
+        },
+        {
+            "level": "Analyze",
+            "ask": "Keep the loading at 0.7 and go from 2 variables to 10. What happens to the top eigenvalue and to the gap, and why is that good news for finding a factor?",
+            "test": "Move the variables slider slowly, and compare the top eigenvalue, the total and the gap.",
+            "answer": "The top eigenvalue climbs from 1.49 to 5.41, but the gap stays at 0.51. Every added variable brings more of the factor, while noise counts once. So noise falls from about a third of the top eigenvalue to under a tenth.",
+        },
+    ]
+    return (questions_1,)
+
+
+@app.cell(hide_code=True)
+def _():
+    # Spoilers below: this cell holds the answers.
+    questions_2 = [
+        {
+            "level": "Analyze",
+            "ask": "At a loading of 0.7, the squared loadings add up to 2.94 with one factor, two or three. So what does change when you add factors?",
+            "test": "Move the factors slider and watch the blue matrix and the eigenvalues. Watch the gap too.",
+            "answer": "Each variable still shares 0.49 of its variance, but with fewer partners. The one big block splits into smaller ones with zeros between them, and one large eigenvalue becomes several smaller ones, one per factor. The gap grows by 0.51 per factor, because noise now lifts each of those top eigenvalues.",
+        },
+        {
+            "level": "Evaluate",
+            "ask": "With three factors, drag the loading down to 0.2. The \"above 1\" rule still counts three. Would you trust it on a real survey of 200 people?",
+            "test": "Look at how far apart the third and fourth eigenvalues are. Then think about what this diagram leaves out.",
+            "answer": "I wouldn't. The eigenvalues are 1.04 and 0.96, and these are exact correlations. Correlations measured on a sample wobble. With 200 people and six unrelated variables, the top eigenvalue is typically about 1.2 by luck alone, so the rule finds factors that aren't there.",
+        },
+    ]
+    return (questions_2,)
+
+
+@app.cell(hide_code=True)
+def _():
+    # Spoilers below: this cell holds the answers.
+    questions_3 = [
+        {
+            "level": "Analyze",
+            "ask": "Halve the gap, since it covers two factors. Why doesn't that match any of the noise values on the diagonal?",
+            "test": "Use the table as it opens, and compare half the gap with the orange diagonal. Then do the same in the second diagram, with two factors.",
+            "answer": "In the second diagram it does match, because every variable has the same noise. Here the noise is uneven, from 0.19 for x1 to 0.84 for x6, so it no longer lifts every eigenvalue equally. Each top eigenvalue picks up a blend of the noise in its own variables. The blend leans toward the ones with strong loadings, which have the least noise.",
+        },
+        {
+            "level": "Analyze",
+            "ask": "Set F2's loadings on x5 and x6 to 0, so that F2 drives only x4. Can the eigenvalues still see F2?",
+            "test": "Reset the table first. Make the two edits and count the eigenvalues above 1. Then change x4's loading and see whether any eigenvalue moves.",
+            "answer": "No. x4 now shares nothing with any other variable, so it gives an eigenvalue of exactly 1 whatever its loading is. A factor that drives one variable looks just like noise, which is why people want at least three variables for each factor.",
+        },
+        {
+            "level": "Analyze",
+            "ask": "Give all six variables the same pair of loadings, 0.6 and 0.6. The table has two factors. How many do the eigenvalues see?",
+            "test": "Type the values, then count the eigenvalues above 1 and look at the pattern in the blue matrix.",
+            "answer": "One. Every variable responds to F1 and F2 in the same proportion, so only their combination ever shows. One factor with a loading of about 0.85, the square root of 0.72, gives the same correlations. What tells factors apart is variables that respond to them differently.",
+        },
+        {
+            "level": "Create",
+            "ask": "Find a second loading table that gives exactly the same correlation matrix as the first. What does that say about the factors that you find in real data?",
+            "test": "Reset the table and note a few of the correlations. Three edits are enough.",
+            "answer": "Flip the sign of every F2 loading, or swap the two columns. Turning both factors by any angle works too. The data fixes the correlations but not the table, so choosing a rotation is our decision, made so that the factors are easy to name.",
+        },
+    ]
+    return (questions_3,)
+
+
+@app.cell(hide_code=True)
+def _(boxes, questions_1):
+    answers_1 = boxes(questions_1)
+    return (answers_1,)
+
+
+@app.cell(hide_code=True)
+def _(boxes, questions_2):
+    answers_2 = boxes(questions_2)
+    return (answers_2,)
+
+
+@app.cell(hide_code=True)
+def _(boxes, questions_3):
+    answers_3 = boxes(questions_3)
+    return (answers_3,)
+
+
+@app.cell(hide_code=True)
+def _(mo):
+    def boxes(questions):
+        return mo.ui.array(
+            [
+                mo.ui.text_area(
+                    placeholder="Your answer, then click outside the box", rows=2, full_width=True
+                )
+                for _ in questions
+            ]
+        )
+
+    def ask(questions, answers, first):
+        # Show every answered question and the next one, so that a later
+        # question can't give away an earlier answer.
+        done = [bool(a.strip()) for a in answers.value]
+        shown = next((i + 1 for i, d in enumerate(done) if not d), len(done))
+        left = len(questions) - shown
+        locked = mo.md("This opens once you've written your own answer above.")
+        cards = [
+            mo.vstack(
+                [
+                    mo.md(f"**{i}. {q['ask']}** <small>({q['level']})</small>"),
+                    box,
+                    mo.accordion(
+                        {
+                            "How to test it": mo.md(q["test"]),
+                            "An answer to compare with": mo.md(q["answer"])
+                            if written.strip()
+                            else locked,
+                        },
+                        multiple=True,
+                    ),
+                ]
+            )
+            for i, (q, box, written) in enumerate(
+                zip(questions, answers, answers.value), start=first
+            )
+        ]
+        more = [mo.md(f"*{left} more after this one.*")] if left else []
+        return mo.vstack(cards[:shown] + more, gap=2)
+
+    return ask, boxes
 
 
 @app.cell(hide_code=True)
