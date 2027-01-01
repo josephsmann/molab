@@ -61,8 +61,44 @@ def _(mo, noise, save_recording, take):
             mo.hstack([noise, take], justify="start", gap=2, wrap=True),
             mo.md("<small>Each recording number is the same motion filmed again, with new noise.</small>"),
             save_recording,
+        ]
+    )
+
+
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
+    ## The motion, recreated from the dots
+
+    The blue motion is worked out from the noisy dots alone. The model never sees what you drew, which is the gray one.
+    Change the drawing or the noise, and it starts over.
+    """)
+
+
+@app.cell(hide_code=True, expand_output=True)
+def _(angle_chart, arm_chart, dots, error, frame, mo, place, truth, whole):
+    mo.vstack(
+        [
+            frame,
+            mo.hstack(
+                [
+                    arm_chart(
+                        [("drawn", place(truth[frame.value])), ("recreated", place(whole[frame.value]))],
+                        dots=dots[frame.value],
+                        all_dots=dots,
+                        paths=[("drawn", place(truth)), ("recreated", place(whole))],
+                    ),
+                    angle_chart([("drawn", truth), ("recreated", whole)], at=frame.value),
+                ],
+                justify="start",
+                wrap=True,
+            ),
             mo.md(
-                "Parts 2 to 4 work on this recording. Their answers describe the swing it starts with, "
+                f"The recreated angles are typically **{error(whole):.1f}°** off. Part 2 shows how the model finds them, "
+                "and calls this motion the whole fit."
+            ),
+            mo.md(
+                "Parts 2 to 4 work on this recording too. Their answers describe the swing it starts with, "
                 "so a motion of your own may behave differently."
             ),
         ]
@@ -779,8 +815,10 @@ def _(ACCELS, alt, error, fit_recording, fit_width, no_menu, noise, record, take
 def _(FORE, UPPER, alt, miss_of, np, small):
     COLORS = {
         "truth": "#a0a0a0",
+        "drawn": "#a0a0a0",
         "your guess": "#257de0",
         "whole fit": "#257de0",
+        "recreated": "#257de0",
         "filter": "#f47230",
         "smoother": "#00b894",
         "each frame alone": "#808080",
@@ -811,7 +849,7 @@ def _(FORE, UPPER, alt, miss_of, np, small):
             rows = [{"x": float(p[2]), "y": float(p[3]), "t": t, "who": name} for t, p in enumerate(motion)]
             layers.append(
                 alt.Chart(alt.Data(values=rows))
-                .mark_line(strokeWidth=4 if name == "truth" else 1.5, opacity=0.5 if name == "truth" else 1)
+                .mark_line(strokeWidth=4 if name in ("truth", "drawn") else 1.5, opacity=0.5 if name in ("truth", "drawn") else 1)
                 .encode(x, y, order="t:Q", color=legend(names))
             )
         for name, p in arms:
@@ -822,8 +860,8 @@ def _(FORE, UPPER, alt, miss_of, np, small):
             layers.append(
                 alt.Chart(alt.Data(values=rows))
                 .mark_line(
-                    strokeWidth=10 if name == "truth" else 4, strokeCap="round", strokeJoin="round",
-                    opacity=0.6 if name == "truth" else 1,
+                    strokeWidth=10 if name in ("truth", "drawn") else 4, strokeCap="round", strokeJoin="round",
+                    opacity=0.6 if name in ("truth", "drawn") else 1,
                 )
                 .encode(x, y, order="t:Q", color=legend(names))
             )
@@ -868,7 +906,7 @@ def _(FORE, UPPER, alt, miss_of, np, small):
                 )
                 if name == "each frame alone":
                     layers.append(base.mark_circle(size=20, opacity=0.8, clip=True))
-                elif name == "truth":
+                elif name in ("truth", "drawn"):
                     layers.append(base.mark_line(strokeWidth=7, opacity=0.5, clip=True))
                 elif name == "smoother":
                     layers.append(base.mark_line(strokeWidth=2, strokeDash=[5, 4], clip=True))
