@@ -69,7 +69,7 @@ def _(mo, my_elbow, my_shoulder):
     mo.hstack([my_shoulder, my_elbow], justify="start", gap=2, wrap=True)
 
 
-@app.cell(hide_code=True)
+@app.cell(hide_code=True, expand_output=True)
 def _(arm_chart, elbow_hidden, mo, my_miss, my_pose, one_frame, place):
     mo.hstack(
         [
@@ -120,7 +120,7 @@ def _(elbow_hidden, guess_1, mo):
     )
 
 
-@app.cell(hide_code=True)
+@app.cell(hide_code=True, expand_output=True)
 def _(elbow_hidden, guess_1, miss_map, mo, my_pose, one_frame):
     mo.stop(guess_1.value is None)
     miss_map(my_pose, one_frame, elbow_hidden.value)
@@ -219,7 +219,7 @@ def _(accel, frame, guess_2, mo, noise, take, trust_hint):
     mo.vstack([mo.hstack([noise, take], justify="start", gap=2, wrap=True), accel, trust_hint, frame])
 
 
-@app.cell(hide_code=True)
+@app.cell(hide_code=True, expand_output=True)
 def _(
     alone,
     angle_chart,
@@ -248,7 +248,7 @@ def _(
     )
 
 
-@app.cell(hide_code=True)
+@app.cell(hide_code=True, expand_output=True)
 def _(accel, alone, dots, error, guess_2, mo, np, place, tradeoff_chart, whole):
     mo.stop(guess_2.value is None)
     mo.hstack(
@@ -359,7 +359,7 @@ def _(accel, dots, kalman, noise, passes):
     return filtered, smoothed
 
 
-@app.cell(hide_code=True)
+@app.cell(hide_code=True, expand_output=True)
 def _(
     alone,
     angle_chart,
@@ -459,7 +459,7 @@ def _(
     return bad, bad_dots, bad_filtered, bad_unsure, bad_whole
 
 
-@app.cell(hide_code=True)
+@app.cell(hide_code=True, expand_output=True)
 def _(
     angle_chart,
     bad,
@@ -520,7 +520,7 @@ def _(mo):
     It needs no Kalman filter. But four things differ:
 
     | | Here | A whole player, from video |
-    |---|---|---|
+    |:---|:---|:---|
     | **What is seen** | A dot that says "I'm the hand" | Mostly outlines, from one camera. Joint positions from a pose model are one more clue that may be wrong |
     | **How many answers** | One, as long as both dots show | Often several, like part 1 with the elbow hidden. So it tries many poses and keeps the motion with the lowest cost |
     | **What makes motion believable** | Joints don't change speed abruptly | Physics: the floor's push has to explain how the body moves, and large joint forces cost more |
@@ -705,7 +705,7 @@ def _(FORE, UPPER, alt, miss_of, np, small):
     no_menu = {"embedOptions": {"actions": False}}
 
     def fit_width(wide):
-        return 215 if small.value else wide
+        return 205 if small.value else wide
 
     def legend(names):
         return alt.Color(
